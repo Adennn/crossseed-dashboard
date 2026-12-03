@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.1.1"
+VERSION = "1.2.0"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -334,7 +334,7 @@ def rules():
 
 def rule_hours(rule, size):
     if not rule: return None
-    if rule["formula"] == "avistaz":   # seed time grows with size: 72 h up to 1 GB, +2 h/GB to 50 GB, then 100*ln(GB) - 219.2
+    if rule["formula"] in ("size", "avistaz"):   # seed time grows with size: 72 h up to 1 GB, +2 h/GB to 50 GB, then 100*ln(GB) - 219.2 ("avistaz" = old name)
         import math
         gb = (size or 0) / 1e9
         h = 72 if gb <= 1 else 72 + 2 * gb if gb < 50 else 100 * math.log(gb) - 219.2
@@ -590,7 +590,8 @@ def clean_trackers(body):
             n = _num(v.get(k), lo, hi, what, host)
             if n: e[k] = n
         f = v.get("formula") or ""
-        if f not in ("", "avistaz"): raise ValueError("%s: unknown seed-time formula" % host)
+        if f == "avistaz": f = "size"      # old name
+        if f not in ("", "size"): raise ValueError("%s: unknown seed-time formula" % host)
         if f: e["formula"] = f
         if v.get("bonus_points") is True: e["bonus_points"] = True
         notes = str(v.get("notes") or "").strip()

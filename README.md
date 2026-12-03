@@ -93,7 +93,7 @@ The file format, where keys are the tracker's domain (the last two labels of its
 ```
 
 - `seed_days` / `ratio`: the hit-and-run rule. A cross-seed has "met" it once it has seeded that long **or** reached that ratio. Add your own safety margin.
-- `formula: "avistaz"`: seed time that grows with size (72 h up to 1 GB, +2 h per GB to 50 GB, then 100·ln(GB) − 219.2), plus one day.
+- `formula: "size"` (the "Bigger torrents must seed longer" switch in the editor): for trackers whose seed time depends on the torrent's size. It's 72 hours for anything up to 1 GB, then 2 more hours per GB up to 50 GB, then it grows more slowly (100 × ln(size in GB) − 219.2 hours), plus 1 day of margin. With the margin: 1 GB needs 4 days, 10 GB 4.8 days, 50 GB 8.2 days, 100 GB 11 days. This matches the AvistaZ network's rule (AvistaZ, CinemaZ, PrivateHD). When it's on, `seed_days` is ignored. `"avistaz"` is accepted as an older name for it.
 - `ratio_floor`: the account ratio below which the tracker restricts you. These trackers get a "Ratio help" card showing the net upload cross-seeds have added.
 - `bonus_points`: shown as a hint that seeding past the rule still earns something.
 

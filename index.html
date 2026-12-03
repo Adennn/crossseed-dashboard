@@ -1012,13 +1012,14 @@ addEventListener('beforeunload', e => { if (Object.keys(pending).length) { e.pre
 // ================================================================ tracker settings editor
 // Saved by the dashboard itself (STATE_DIR/trackers.json). No keys or URLs are involved, only domains and numbers.
 let TE = null, trows = [], tsaved = '';
+const SIZE_RULE_TEXT = 'Seed time is worked out from the torrent\'s size: 3 days for anything up to 1 GB, then 2 more hours per GB up to 50 GB, then growing more slowly, plus 1 day of margin. So 10 GB needs 4.8 days, 50 GB 8.2 days and 100 GB 11 days. This is the rule AvistaZ, CinemaZ and PrivateHD use. The seed-time box above is ignored.';
 const tnorm = rows => JSON.stringify(rows.map(r => [r.host.trim().toLowerCase(), r.name||'', r.aliases||'', r.seed_days||'', r.ratio||'', r.ratio_floor||'', r.formula||'', !!r.bonus_points, r.notes||'']));
 async function loadTrackers() {
   try {
     const r = await fetch('/api/trackers', {cache:'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status);
     TE = await r.json();
     trows = Object.entries(TE.trackers).map(([host, v]) => ({host, name: v.name || '', aliases: (v.aliases || []).join(', '), seed_days: v.seed_days ?? '',
-      ratio: v.ratio ?? '', ratio_floor: v.ratio_floor ?? '', formula: v.formula || '', bonus_points: !!v.bonus_points, notes: v.notes || '', _saved: true}));
+      ratio: v.ratio ?? '', ratio_floor: v.ratio_floor ?? '', formula: v.formula ? 'size' : '', bonus_points: !!v.bonus_points, notes: v.notes || '', _saved: true}));
     tsaved = tnorm(trows); renderTE();
   } catch (e) { $('teList').innerHTML = `<div class="banner bad">Couldn't load tracker settings (${esc(e.message)}).</div>`; }
 }
@@ -1035,18 +1036,22 @@ function renderTE() {
     <div class="tg">
       <div><label class="l" for="te${i}host">Domain</label><input type="text" id="te${i}host" data-k="host" value="${esc(r.host)}" placeholder="example.org" ${dis}></div>
       <div><label class="l" for="te${i}name">Display name</label><input type="text" id="te${i}name" data-k="name" value="${esc(r.name)}" maxlength="40" placeholder="Example" ${dis}></div>
-      <div><label class="l" for="te${i}sd">Seed time (days)</label><input type="number" id="te${i}sd" data-k="seed_days" value="${esc(r.seed_days)}" min="0" max="365" step="0.5" placeholder="none" ${dis}></div>
+      <div><label class="l" for="te${i}sd">Seed time (days)</label><input type="number" id="te${i}sd" data-k="seed_days" value="${r.formula ? '' : esc(r.seed_days)}" min="0" max="365" step="0.5" placeholder="${r.formula ? 'set by size' : 'none'}" ${r.formula ? 'disabled' : dis}></div>
       <div><label class="l" for="te${i}ra">…or ratio</label><input type="number" id="te${i}ra" data-k="ratio" value="${esc(r.ratio)}" min="0" max="20" step="0.05" placeholder="none" ${dis}></div>
       <div><label class="l" for="te${i}fl">Account ratio floor</label><input type="number" id="te${i}fl" data-k="ratio_floor" value="${esc(r.ratio_floor)}" min="0" max="10" step="0.05" placeholder="none" ${dis}></div>
-      <div><label class="l" for="te${i}fo">Seed-time formula</label><select id="te${i}fo" data-k="formula" ${dis}><option value="">Fixed days</option><option value="avistaz" ${r.formula === 'avistaz' ? 'selected' : ''}>Grows with size (AvistaZ-style)</option></select></div>
       <div class="w2"><label class="l" for="te${i}al">Other announce domains</label><input type="text" id="te${i}al" data-k="aliases" value="${esc(r.aliases)}" placeholder="comma separated, optional" ${dis}></div>
       <div class="tb"><label class="toggle"><input type="checkbox" data-k="bonus_points" ${r.bonus_points ? 'checked' : ''} ${dis}><span class="tr"></span>Earns bonus points</label></div>
+      <div class="w2" style="grid-column:1/-1"><label class="toggle"><input type="checkbox" data-k="formula" ${r.formula ? 'checked' : ''} ${dis}><span class="tr"></span>Bigger torrents must seed longer</label>
+        <div class="muted" style="font-size:13px;margin-top:4px">${r.formula ? SIZE_RULE_TEXT : 'Off: every torrent needs the same seed time (above). Turn on for trackers whose rules give bigger torrents a longer seed time.'}</div></div>
       <div class="w2" style="grid-column:1/-1"><label class="l" for="te${i}no">Notes</label><input type="text" id="te${i}no" data-k="notes" value="${esc(r.notes)}" maxlength="300" placeholder="optional" ${dis}></div>
     </div></div>`).join('') : `<div class="muted" style="margin-top:10px">No trackers set up yet.${ro ? '' : ' Use "Add tracker" or pick one above.'}</div>`;
   $('teList').querySelectorAll('.tedit').forEach(el => {
     const i = +el.dataset.i;
     el.querySelectorAll('[data-k]').forEach(inp => inp.oninput = inp.onchange = () => {
-      trows[i][inp.dataset.k] = inp.type === 'checkbox' ? inp.checked : inp.value; teDirty();
+      const k = inp.dataset.k;
+      trows[i][k] = k === 'formula' ? (inp.checked ? 'size' : '') : inp.type === 'checkbox' ? inp.checked : inp.value;
+      if (k === 'formula') { renderTE(); return; }
+      teDirty();
       if (inp.dataset.k === 'name' || inp.dataset.k === 'host') el.querySelector('.th b').textContent = trows[i].name || trows[i].host || 'New tracker';
     });
   });

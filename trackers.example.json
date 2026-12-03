@@ -22,10 +22,10 @@
     },
     "retroreel.example": {
       "name": "RetroReel",
-      "formula": "avistaz",
+      "formula": "size",
       "ratio": 0.95,
       "ratio_floor": 0.7,
-      "notes": "Seed time grows with size (AvistaZ-style formula)."
+      "notes": "Bigger torrents must seed longer (size-based rule)."
     }
   }
 }
