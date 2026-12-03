@@ -1,6 +1,6 @@
 .git
 screenshots
 *.md
-docker-compose*.yml
 trackers.json
 .env
+.github

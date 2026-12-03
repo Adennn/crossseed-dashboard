@@ -1,51 +1,57 @@
-# Cross-seed dashboard. Copy .env.example to .env and fill it in, then:
-#   docker compose up -d --build                       # read-only dashboard
-#   docker compose --profile control up -d --build     # plus settings and tasks (see README: it needs the Docker socket)
+# Cross-seed dashboard: https://github.com/Adennn/crossseed-dashboard
 #
-# Change the paths on the left of each volume to match your cross-seed setup.
+#   1. Change the three lines marked CHANGE ME.
+#   2. docker compose up -d
+#   3. Open http://<your-server>:8095
+#
+# Everything else is optional; see the README for the full list of settings.
 
 services:
   crossseed-dash:
-    build: .
-    image: crossseed-dashboard:local
+    image: ghcr.io/adennn/crossseed-dashboard:latest
     container_name: crossseed-dash
     restart: unless-stopped
-    # Not cross-seed's uid on purpose: the dashboard reads the world-readable cross-seed.db and logs,
-    # but can't read config.js (cross-seed keeps it mode 600) where your API keys live.
-    user: "1001:1001"
-    env_file: .env
     ports:
-      - "8095:8095"            # or drop this and put it behind your reverse proxy on the same network
+      - "8095:8095"
+    environment:
+      QB_URL: http://qbittorrent:8080          # CHANGE ME: qBittorrent's Web UI address (its container name, or IP:port)
+      QB_USER: admin
+      QB_PASS: adminadmin                      # CHANGE ME: your qBittorrent password
+      DASH_PASSWORD: pick-a-password           # the dashboard's own sign-in password
+      TZ: Etc/UTC
+    volumes:
+      - /path/to/cross-seed/config:/cross-seed:ro   # CHANGE ME: the folder with cross-seed.db and logs/
+      - dash-state:/state
+    # Not cross-seed's user on purpose: it can read cross-seed.db and logs, but not config.js (your API keys).
+    user: "1001:1001"
     read_only: true
     tmpfs: ["/tmp:size=16m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    volumes:
-      - dash-state:/state                              # its own upload snapshots, sign-in secret, request queue
-      - /path/to/cross-seed/config:/cross-seed:ro      # the folder with cross-seed.db and logs/
-      - ./trackers.json:/config/trackers.json:ro       # optional: names, seeding rules, ratio floors (see trackers.example.json)
-    # networks: [your-arr-network]                     # so it can reach qBittorrent by name
+    # If qBittorrent runs in Docker, put the dashboard on the same network so QB_URL can use its name:
+    # networks: [your-network]
 
-  # Optional: applies settings and runs tasks queued from the Settings and Tasks tabs.
-  # It needs the Docker socket (to exec into, restart and read logs of the cross-seed container),
-  # which is root-equivalent on the host. Only enable it if you're comfortable with that. See README.
-  crossseed-ctl:
-    profiles: ["control"]
-    build: .
-    image: crossseed-dashboard:local
-    container_name: crossseed-ctl
-    restart: unless-stopped
-    user: "0:0"
-    command: ["python3", "-u", "/app/crossseed-ctl.py", "--loop"]
-    env_file: .env
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
-    security_opt: ["no-new-privileges:true"]
-    volumes:
-      - dash-state:/state
-      - /path/to/cross-seed/config:/cross-seed          # read-write: it rewrites config.js (with a backup)
-      - /var/run/docker.sock:/var/run/docker.sock
-    # networks: [your-arr-network]                     # so it can reach cross-seed and Prowlarr by name
+  # ---- Optional: Settings and Tasks tabs. Read "Settings and tasks" in the README first:
+  # this helper gets the Docker socket, which is root-level access to the host.
+  # To use it: add CONTROL: "on" to the dashboard above, uncomment below, docker compose up -d.
+  #
+  # crossseed-ctl:
+  #   image: ghcr.io/adennn/crossseed-dashboard:latest
+  #   container_name: crossseed-ctl
+  #   restart: unless-stopped
+  #   user: "0:0"
+  #   command: ["python3", "-u", "/app/crossseed-ctl.py", "--loop"]
+  #   environment:
+  #     CROSSSEED_CONTAINER: cross-seed        # your cross-seed container's name
+  #     # CROSSSEED_EXEC_USER: "1000:1000"     # the user cross-seed runs as, if not the image default
+  #   volumes:
+  #     - dash-state:/state
+  #     - /path/to/cross-seed/config:/cross-seed      # read-write: it rewrites config.js (with a backup)
+  #     - /var/run/docker.sock:/var/run/docker.sock
+  #   read_only: true
+  #   tmpfs: ["/tmp:size=16m"]
+  #   security_opt: ["no-new-privileges:true"]
+  #   # networks: [your-network]               # so it can reach cross-seed and Prowlarr by name
 
 volumes:
   dash-state:

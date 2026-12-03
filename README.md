@@ -33,34 +33,46 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 - **It never sends tracker URLs, passkeys, API keys or download links to the browser.** Only tracker hostnames leave the server, and URLs in log lines are cut down to their hostname.
 - A torrent counts as a cross-seed if it has cross-seed's tag (`cross-seed`), a category starting with `cross-seed` (cross-seed's default `linkCategory` is `cross-seed-link`), or a save path inside one of your `LINK_DIRS`.
 
-## Try it with demo data
-
-```bash
-git clone https://github.com/Adennn/crossseed-dashboard.git
-cd crossseed-dashboard
-docker build -t crossseed-dashboard:local .
-docker run --rm -p 8095:8095 -e DEMO=1 crossseed-dashboard:local
-```
-
-Open http://localhost:8095. Nothing is read or changed in demo mode; the Tasks and Settings tabs accept requests but only pretend.
-
-Without Docker: `DEMO=1 STATIC_DIR=. STATE_DIR=/tmp/xsdash python3 app.py` (Python 3.9+).
-
 ## Install
 
-1. Copy the example files:
-   ```bash
-   cp .env.example .env
-   cp trackers.example.json trackers.json   # optional
-   ```
-2. Edit `.env`: qBittorrent's URL and login, and **a sign-in** (see below).
-3. Edit `docker-compose.yml`: replace `/path/to/cross-seed/config` with the folder that holds `cross-seed.db` and `logs/`, and put the dashboard on the same Docker network as qBittorrent (or use qBittorrent's IP in `QB_URL`).
-4. Start it:
-   ```bash
-   docker compose up -d --build
-   ```
+You need Docker, qBittorrent, and cross-seed (v6) with its config folder somewhere on the same machine.
 
-History starts filling in from the first snapshot. The "last 7 days" numbers become accurate after a week.
+1. Download the compose file:
+   ```bash
+   mkdir crossseed-dashboard && cd crossseed-dashboard
+   curl -fsSLO https://raw.githubusercontent.com/Adennn/crossseed-dashboard/main/docker-compose.yml
+   ```
+2. Open `docker-compose.yml` and change the three lines marked `CHANGE ME`: qBittorrent's address, its password, and the path to cross-seed's config folder (the one with `cross-seed.db` and `logs/`). Pick a `DASH_PASSWORD` too.
+3. Start it:
+   ```bash
+   docker compose up -d
+   ```
+4. Open `http://<your-server>:8095` and sign in.
+
+Upload history builds up from the first snapshot, so the "last 7 days" numbers are complete after a week. Set up tracker names and seeding rules on the **Trackers** tab.
+
+**Updating:** `docker compose pull && docker compose up -d`. Images are published for amd64 and arm64 (Raspberry Pi 4/5, Apple silicon) as `ghcr.io/adennn/crossseed-dashboard`, tagged `latest`, each version (e.g. `1.2.0`) and `edge` (the main branch).
+
+**qBittorrent in Docker?** Put the dashboard on the same Docker network (uncomment `networks:` in the compose file) and use its container name in `QB_URL`, for example `http://qbittorrent:8080`. If qBittorrent runs behind gluetun or another VPN container, use that container's name instead.
+
+**cross-seed links into a folder?** If you use `linkDirs`, add `LINK_DIRS` (as qBittorrent sees the path, e.g. `/data/cross-seed`) so the Torrents tab shows which indexer each cross-seed came from.
+
+### Try it first with demo data
+
+```bash
+docker run --rm -p 8095:8095 -e DEMO=1 ghcr.io/adennn/crossseed-dashboard:latest
+```
+
+Open http://localhost:8095. Made-up trackers and films; nothing real is read or changed, and the Tasks and Settings tabs only pretend.
+
+### Build it yourself
+
+```bash
+git clone https://github.com/Adennn/crossseed-dashboard.git && cd crossseed-dashboard
+docker build -t crossseed-dashboard:local .
+```
+
+Then use `image: crossseed-dashboard:local` in the compose file. Without Docker: `DEMO=1 STATIC_DIR=. STATE_DIR=/tmp/xsdash python3 app.py` (Python 3.9+).
 
 ### Sign-in
 
@@ -139,11 +151,8 @@ The helper needs to `docker exec`, `docker restart` and `docker logs` the cross-
 
 ### Turn it on
 
-1. Set a sign-in (above) and `CONTROL=on` in `.env`.
-2. Start with the `control` profile, which adds the `crossseed-ctl` sidecar (same image, runs as root with the Docker socket and cross-seed's config folder mounted read-write):
-   ```bash
-   docker compose --profile control up -d --build
-   ```
+1. Keep a sign-in (above) and add `CONTROL: "on"` to the dashboard's `environment:`.
+2. Uncomment the `crossseed-ctl` service at the bottom of `docker-compose.yml` (same image, runs as root with the Docker socket and cross-seed's config folder mounted read-write), then `docker compose up -d`.
 3. If cross-seed runs as a specific user, set `CROSSSEED_EXEC_USER` (for example `1000:1000`). If your container isn't called `cross-seed`, set `CROSSSEED_CONTAINER`. The helper keeps `config.js`'s owner when it rewrites it.
 
 Prefer cron on the host instead of a sidecar? Run the helper there with the same environment variables pointing at host paths, once a minute (each run polls for about a minute):
