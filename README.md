@@ -10,7 +10,7 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 
 - **Overview:** cross-seeded torrents, what they've uploaded (all time, 7 days, now), upload per day by tracker, what's uploading now, top earners, latest finds, and progress of a running backfill.
 - **Torrents:** every cross-seed with its match type, your original file, upload, and whether it has met the tracker's seeding rule yet. Filters for quiet ones, ones that owe seed time, partial matches and more.
-- **Trackers:** upload per tracker, how much of each tracker's upload comes from cross-seeds, net upload towards account ratio floors, and the hit rate of searches per tracker.
+- **Trackers:** upload per tracker, how much of each tracker's upload comes from cross-seeds, net upload towards account ratio floors, the hit rate of searches per tracker, and an editor for each tracker's name, seeding rule and ratio floor.
 - **Insights:** which release types earn the most per GB, match types, a weekday × hour heat map, age and upload bands, upload by week.
 - **Activity:** finds from cross-seed's log, RSS checks per day, recent warnings and errors, searches per indexer.
 - **Tasks and Settings (optional, off by default):** run cross-seed jobs (RSS, search, inject, clean-up, one title, backfill on chosen indexers) and change common `config.js` settings from the page. See [Settings and tasks](#settings-and-tasks-optional).
@@ -20,6 +20,8 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 | ![Torrents](screenshots/torrents.jpg) | ![Trackers](screenshots/trackers.jpg) |
 | **Insights** | **Activity** |
 | ![Insights](screenshots/insights.jpg) | ![Activity](screenshots/activity.jpg) |
+| **Tracker settings** | |
+| ![Tracker settings](screenshots/tracker-settings.jpg) | |
 | **Tasks** | **Settings** |
 | ![Tasks](screenshots/tasks.jpg) | ![Settings](screenshots/settings.jpg) |
 
@@ -69,9 +71,11 @@ The page lists your torrents and trackers, so don't leave it open. Pick one:
 
 With neither, the dashboard still runs (read-only) and prints a warning at start-up, and the Settings and Tasks tabs stay off.
 
-### trackers.json (optional)
+### Tracker settings (optional)
 
-Gives trackers proper names and lets the dashboard check seeding rules. Keys are the tracker's domain (the last two labels of its announce host, for example `tracker.example.org` → `example.org`):
+Gives trackers proper names and lets the dashboard check seeding rules. Edit them on the **Trackers** tab under "Tracker settings" (needs a sign-in; trackers seen in qBittorrent or cross-seed are offered with one click). The page saves them to `STATE_DIR/trackers.json`, keeping the previous version as `trackers.json.bak`. Until the first save it reads `TRACKERS_FILE`, so you can also start from a file.
+
+The file format, where keys are the tracker's domain (the last two labels of its announce host, for example `tracker.example.org` → `example.org`):
 
 ```json
 {

@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -38,13 +38,24 @@ MATCH = ("MATCH", "MATCH_SIZE_ONLY", "MATCH_PARTIAL")
 HIDE = re.compile(E("HIDE_INDEXERS", "") or r"(?!x)x", re.I)
 
 
+def trackers_path():
+    """Edits from the page live in STATE_DIR/trackers.json; until the first edit, TRACKERS_FILE is used."""
+    own = os.path.join(STATE_DIR, "trackers.json")
+    return own if os.path.exists(own) else TRACKERS_FILE
+
+
+def trackers_raw():
+    p = trackers_path()
+    try:
+        with open(p) as f: return json.load(f)
+    except FileNotFoundError: return {}
+    except Exception as e:
+        print("couldn't read %s: %s" % (p, e), flush=True); return {}
+
+
 def load_trackers():
     """trackers.json -> (aliases, display names, rules, ratio floors). All optional."""
-    try:
-        with open(TRACKERS_FILE) as f: raw = json.load(f)
-    except FileNotFoundError: raw = {}
-    except Exception as e:
-        print("couldn't read %s: %s" % (TRACKERS_FILE, e), flush=True); raw = {}
+    raw = trackers_raw()
     alias, names, rl, floors = {}, {}, {}, {}
     for host, t in (raw.get("trackers") or {}).items():
         host = host.lower()
@@ -543,6 +554,78 @@ def who(handler):
     return "demo" if DEMO else ""
 
 
+# ---------------------------------------------------------------- tracker editor (the page's own trackers.json)
+HOST_RX = re.compile(r"^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{1,62}$")
+
+
+def _num(v, lo, hi, what, host):
+    if v in (None, ""): return None
+    if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
+        raise ValueError("%s: %s must be a number from %s to %s" % (host, what, lo, hi))
+    return v
+
+
+def clean_trackers(body):
+    """Validate the editor's payload into trackers.json form. Raises ValueError with a readable message."""
+    t = body.get("trackers") if isinstance(body, dict) else None
+    if not isinstance(t, dict) or len(t) > 200: raise ValueError("expected a list of up to 200 trackers")
+    out = {}
+    for host, v in t.items():
+        host = str(host).strip().lower()
+        if not HOST_RX.match(host): raise ValueError("%r isn't a domain like example.org" % host)
+        if host in out: raise ValueError("%s is listed twice" % host)
+        if not isinstance(v, dict): raise ValueError("%s: bad entry" % host)
+        e = {}
+        name = str(v.get("name") or "").strip()
+        if len(name) > 40: raise ValueError("%s: the name can be up to 40 characters" % host)
+        if name: e["name"] = name
+        al = v.get("aliases") or []
+        if isinstance(al, str): al = [a for a in re.split(r"[\s,]+", al) if a]
+        if not isinstance(al, list) or len(al) > 10: raise ValueError("%s: up to 10 other domains" % host)
+        al = [str(a).strip().lower() for a in al]
+        for a in al:
+            if not HOST_RX.match(a): raise ValueError("%s: %r isn't a domain" % (host, a))
+        if al: e["aliases"] = al
+        for k, lo, hi, what in (("seed_days", 0, 365, "seed days"), ("ratio", 0, 20, "ratio"), ("ratio_floor", 0, 10, "ratio floor")):
+            n = _num(v.get(k), lo, hi, what, host)
+            if n: e[k] = n
+        f = v.get("formula") or ""
+        if f not in ("", "avistaz"): raise ValueError("%s: unknown seed-time formula" % host)
+        if f: e["formula"] = f
+        if v.get("bonus_points") is True: e["bonus_points"] = True
+        notes = str(v.get("notes") or "").strip()
+        if len(notes) > 300: raise ValueError("%s: notes can be up to 300 characters" % host)
+        if notes: e["notes"] = notes
+        out[host] = e
+    return {"trackers": dict(sorted(out.items()))}
+
+
+def save_trackers(raw):
+    global ALIAS, PRETTY, RULES, FLOORS
+    os.makedirs(STATE_DIR, exist_ok=True)
+    p = os.path.join(STATE_DIR, "trackers.json")
+    if os.path.exists(p):
+        try: os.replace(p, p + ".bak")   # one step of undo
+        except OSError: pass
+    tmp = p + ".tmp"
+    with open(tmp, "w") as f: json.dump(raw, f, indent=2)
+    os.replace(tmp, p)
+    ALIAS, PRETTY, RULES, FLOORS = load_trackers()
+    with clock: cache["v"] = None     # rebuild the page data with the new names and rules
+
+
+def trackers_status(handler):
+    seen = []
+    try:
+        d = json.loads(data())
+        seen = sorted({x["host"] for x in d.get("trackers", []) if x.get("host")} |
+                      {x["host"] for x in (d.get("search") or {}).get("by_tracker", []) if x.get("host")})
+    except Exception: pass
+    return json.dumps({"trackers": trackers_raw().get("trackers") or {}, "seen": seen,
+                       "editable": bool(who(handler)) and (AUTH_MODE != "none" or DEMO),
+                       "source": "page" if trackers_path() != TRACKERS_FILE else ("file" if os.path.exists(TRACKERS_FILE) else "none")}).encode()
+
+
 # ---------------------------------------------------------------- settings and tasks (via crossseed-ctl)
 CTL_DIR = os.path.join(STATE_DIR, "ctl")
 QUEUE_DIR = os.path.join(STATE_DIR, "queue")
@@ -635,6 +718,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 return self.send(403, b"not signed in (check AUTH_HEADER and TRUSTED_PROXIES)", "text/plain")
             if path == "/api/data": return self.send(200, data(), "application/json")
             if path == "/api/ctl": return self.send(200, ctl_status(), "application/json")
+            if path == "/api/trackers": return self.send(200, trackers_status(self), "application/json")
             name = {"/": "index.html", "/index.html": "index.html"}.get(path)
             if not name: return self.send(404, b"not found", "text/plain")
             return self.static(name)
@@ -654,6 +738,7 @@ def _post(self):
     path = urllib.parse.urlparse(self.path).path
     j = lambda code, obj: self.send(code, json.dumps(obj).encode(), "application/json")
     if path == "/login": return login(self)
+    if path == "/api/trackers": return post_trackers(self, j)
     if path != "/api/ctl": return j(404, {"error": "not found"})
     # 1) signed in, 2) same-site browser request (CSRF): Origin must match, custom header, JSON body
     user = who(self)
@@ -673,6 +758,21 @@ def _post(self):
     except Exception as e:
         print("post error:", type(e).__name__, e, flush=True)
         return j(500, {"error": type(e).__name__})
+
+
+def post_trackers(handler, j):
+    # tracker names and rules are the dashboard's own data (no keys), so this needs a sign-in but not CONTROL
+    if not who(handler) or (AUTH_MODE == "none" and not DEMO): return j(403, {"error": "set up a sign-in to edit trackers here (or edit trackers.json)"})
+    if not same_origin(handler) or handler.headers.get("X-Requested-With") != "crossseed-dash" or "application/json" not in (handler.headers.get("Content-Type") or ""):
+        return j(403, {"error": "bad request origin"})
+    try:
+        n = int(handler.headers.get("Content-Length") or 0)
+        if n > 100000: return j(413, {"error": "too big"})
+        raw = clean_trackers(json.loads(handler.rfile.read(n) or b"{}"))
+        save_trackers(raw)
+        print("trackers saved by", who(handler), "(%d)" % len(raw["trackers"]), flush=True)
+        return j(200, {"ok": True, "count": len(raw["trackers"])})
+    except ValueError as e: return j(400, {"error": str(e)})
 
 
 def same_origin(handler):
