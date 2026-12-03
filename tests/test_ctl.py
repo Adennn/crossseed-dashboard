@@ -99,6 +99,17 @@ class Ctl(unittest.TestCase):
             self.m.search_running = lambda: False
             with self.assertRaises(ValueError, msg=req): self.m.handle(req, CFG, KEY, [])
 
+    def test_health_check(self):
+        import subprocess
+        env = dict(os.environ, CROSSSEED_CONFIG_DIR=self.cs, STATE_DIR=self.st)
+        run = lambda: subprocess.run([sys.executable, os.path.join(ROOT, "crossseed-ctl.py"), "--health"], env=env, capture_output=True).returncode
+        self.assertEqual(run(), 1)
+        os.makedirs(os.path.join(self.st, "ctl"), exist_ok=True)
+        open(os.path.join(self.st, "ctl", "status.json"), "w").write("{}")
+        self.assertEqual(run(), 0)
+        os.utime(os.path.join(self.st, "ctl", "status.json"), (1, 1))
+        self.assertEqual(run(), 1)
+
     def test_unknown_requests(self):
         for req in ({"kind": "job", "name": "rm"}, {"kind": "nope"}, {"kind": "retry-remove", "name": "../config.js"},
                     {"kind": "retry-remove", "name": "x.torrent"}):

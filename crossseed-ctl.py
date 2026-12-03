@@ -563,5 +563,14 @@ def main():
         time.sleep(POLL)
 
 
+def health():
+    """Exit 0 if the helper published its status in the last 2 minutes (for a Docker health check)."""
+    try: age = time.time() - os.path.getmtime(STATUS)
+    except OSError: age = None
+    print("status age: %s" % ("missing" if age is None else "%d s" % age))
+    sys.exit(0 if age is not None and age < 120 else 1)
+
+
 if __name__ == "__main__":
+    if "--health" in sys.argv: health()
     main()

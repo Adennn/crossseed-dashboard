@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.2
+- The Settings and Tasks helper has its own health check (`crossseed-ctl.py --health`). Before, it inherited the dashboard's web check and always showed as unhealthy. Add the `healthcheck:` lines to your compose file if you run the helper.
+
 ## 1.5.1
 - Demo mode no longer shows a "Nothing is mounted" warning.
 

@@ -46,6 +46,8 @@ services:
   #   restart: unless-stopped
   #   user: "0:0"
   #   command: ["python3", "-u", "/app/crossseed-ctl.py", "--loop"]
+  #   healthcheck:
+  #     test: ["CMD", "python3", "/app/crossseed-ctl.py", "--health"]
   #   environment:
   #     CROSSSEED_CONTAINER: cross-seed        # your cross-seed container's name
   #     # CROSSSEED_EXEC_USER: "1000:1000"     # the user cross-seed runs as, if not the image default
