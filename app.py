@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -712,6 +712,8 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if DEMO:
+    import tempfile
+    STATE_DIR = tempfile.mkdtemp(prefix="xsdash-state-")   # demo never writes to the real state folder
     import demo
 
 
