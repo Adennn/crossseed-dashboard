@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -71,12 +71,19 @@ def load_trackers():
 ALIAS, PRETTY, RULES, FLOORS = load_trackers()
 
 
+SUFFIX2 = {"co.uk", "org.uk", "me.uk", "ac.uk", "com.au", "net.au", "org.au", "co.nz", "net.nz", "org.nz", "com.br", "net.br",
+           "co.jp", "ne.jp", "or.jp", "co.kr", "or.kr", "com.cn", "net.cn", "com.tw", "com.hk", "co.in", "net.in", "co.za", "com.mx",
+           "com.ar", "com.tr", "com.pl", "net.pl", "com.ua", "co.il", "com.sg", "com.my", "co.id", "com.ru", "co.at", "or.at"}
+
+
 def tracker_of(url):
     """Hostname -> registrable domain (last two labels) -> alias. Never returns the URL itself."""
     host = urllib.parse.urlparse(url or "").hostname or ""
     if not host: return ""
     if host.count(".") >= 2 and not host.replace(".", "").isdigit():
-        host = ".".join(host.split(".")[-2:])
+        parts = host.split(".")
+        # keep three labels under two-part public suffixes (tracker.example.co.uk -> example.co.uk)
+        host = ".".join(parts[-3:] if ".".join(parts[-2:]) in SUFFIX2 else parts[-2:])
     return ALIAS.get(host, host)
 
 
@@ -158,11 +165,31 @@ def snapshot():
     finally: c.close()
 
 
+def compact():
+    """Keep the snapshot table small: every snapshot for 14 days, then one an hour, and one a day after 120 days.
+    (1,000 torrents every 30 minutes would otherwise add 17 million rows a year.)"""
+    now = time.time()
+    c = state()
+    try:
+        with c:
+            c.execute("CREATE INDEX IF NOT EXISTS snaps_ts ON snaps(ts)")
+            for older, bucket in ((now - 120 * 86400, 86400), (now - 14 * 86400, 3600)):
+                c.execute("DELETE FROM snaps WHERE ts < ? AND rowid NOT IN (SELECT max(rowid) FROM snaps WHERE ts < ? GROUP BY hash, CAST(ts / ? AS INTEGER))",
+                          (older, older, bucket))
+            c.execute("DELETE FROM torrents WHERE last_seen < ?", (now - 400 * 86400,))
+        c.execute("PRAGMA optimize")
+    finally: c.close()
+
+
 def snapshotter():
     time.sleep(5)
+    last_compact = 0
     while True:
         try: snapshot()
         except Exception as e: print("snapshot error:", type(e).__name__, e, flush=True)
+        if time.time() - last_compact > 86400:
+            try: compact(); last_compact = time.time()
+            except Exception as e: print("compact error:", type(e).__name__, e, flush=True)
         time.sleep(SNAP_EVERY)
 
 
@@ -173,7 +200,9 @@ def history_points():
     try:
         c = state()
         try:
-            for h, ts, up in c.execute("SELECT hash, ts, uploaded FROM snaps"): pts.setdefault(h, []).append((ts, up or 0))
+            # the page looks back at most 120 days (30-day windows, 120 days of hourly chart)
+            for h, ts, up in c.execute("SELECT hash, ts, uploaded FROM snaps WHERE ts >= ?", (time.time() - 125 * 86400,)):
+                pts.setdefault(h, []).append((ts, up or 0))
         finally: c.close()
     except Exception as e:
         print("history read error: %s" % e, flush=True)
@@ -266,13 +295,29 @@ def clean(msg):
     return URL.sub(lambda m: "<" + (urllib.parse.urlparse(m.group(0)).hostname or "link") + ">", msg)
 
 
+def _log_tz():
+    """cross-seed writes log times in its container's time zone: UTC unless you set TZ on it (then set CROSSSEED_TZ too)."""
+    name = E("CROSSSEED_TZ", "UTC")
+    if name.upper() in ("UTC", "ETC/UTC", "GMT", ""): return None
+    try:
+        from zoneinfo import ZoneInfo
+        return ZoneInfo(name)
+    except Exception as e:
+        print("CROSSSEED_TZ %r not usable (%s); reading cross-seed's log times as UTC" % (name, type(e).__name__), flush=True)
+        return None
+
+
+LOG_TZ = _log_tz()
+
+
 def parse_log(path, since_ts=0):
-    import calendar
+    import calendar, datetime
     with open(path, errors="replace") as f:
         for raw in f:
             m = LINE.match(ANSI.sub("", raw.rstrip("\n")))
             if not m: continue
-            ts = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))   # cross-seed logs in UTC
+            if LOG_TZ: ts = datetime.datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S").replace(tzinfo=LOG_TZ).timestamp()
+            else: ts = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))
             if ts >= since_ts: yield ts, m.group(2), m.group(3)
 
 
@@ -945,7 +990,11 @@ def _post(self):
     if not user: return j(403, {"error": "sign in first"})
     if not same_origin(self) or self.headers.get("X-Requested-With") != "crossseed-dash" or "application/json" not in (self.headers.get("Content-Type") or ""):
         return j(403, {"error": "bad request origin"})
-    if DEMO: return j(202, {"id": demo.queue(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))})
+    if DEMO:
+        try: body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 20000)) or b"{}")
+        except ValueError: body = None
+        if not isinstance(body, dict) or body.get("kind") not in KINDS: return j(400, {"error": "unknown request"})
+        return j(202, {"id": demo.queue(body)})
     try:
         n = int(self.headers.get("Content-Length") or 0)
         if n > 20000: return j(413, {"error": "too big"})
@@ -993,6 +1042,7 @@ def login(handler):
     try:
         n = int(handler.headers.get("Content-Length") or 0)
         body = json.loads(handler.rfile.read(min(n, 2000)) or b"{}")
+        if not isinstance(body, dict): raise ValueError
     except ValueError: return j(400, {"error": "bad request"})
     if hmac.compare_digest(hashlib.sha256(str(body.get("password", "")).encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
         fails.pop(ip, None)
@@ -1002,7 +1052,15 @@ def login(handler):
     return j(401, {"error": "wrong password"})
 
 
-H.do_POST = _post
+def _post_safe(self):
+    try: return _post(self)
+    except Exception as e:   # never drop the connection without an answer
+        print("post error:", urllib.parse.urlparse(self.path).path, type(e).__name__, e, flush=True)
+        try: self.send(500, json.dumps({"error": type(e).__name__}).encode(), "application/json")
+        except Exception: pass
+
+
+H.do_POST = _post_safe
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):

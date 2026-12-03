@@ -361,7 +361,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt
 const B = v => { v = v||0; if (v < 1e6) return (v/1e3).toFixed(0)+' KB'; if (v < 1e9) return (v/1e6).toFixed(0)+' MB';
   if (v < 1e12) return (v/1e9).toFixed(v < 1e10 ? 2 : 1)+' GB'; return (v/1e12).toFixed(2)+' TB'; };
 const Bs = v => v ? B(v) : '–';
-const S = v => !v ? '–' : v < 1e6 ? (v/1e3).toFixed(0)+' KB/s' : (v/1e6).toFixed(1)+' MB/s';
+const S = v => !v ? '–' : v < 1e6 ? (v/1e3).toFixed(0)+' KB/s' : v < 1e9 ? (v/1e6).toFixed(1)+' MB/s' : (v/1e9).toFixed(2)+' GB/s';
 const big = s => { const m = String(s).match(/^([\d.,]+)\s*(.*)$/); return m ? `${m[1]}<small> ${m[2]}</small>` : esc(s); };
 const day = t => { const d = new Date(t*1000), now = new Date(), y = new Date(now - 864e5);
   return d.toDateString()===now.toDateString() ? 'Today' : d.toDateString()===y.toDateString() ? 'Yesterday'
@@ -392,7 +392,8 @@ setTimeout(() => showTab(['overview','torrents','trackers','insights','activity'
 
 async function load() {
   try {
-    const r = await fetch('/api/data', {cache:'no-store'});
+    const r = await fetch('api/data', {cache:'no-store'});
+    if (r.status === 401) { location.href = 'login'; return; }   // signed out (session ended or password changed)
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D = await r.json(); render();
     $('updated').textContent = 'Updated ' + clock(Date.now()/1000) + ' · refreshes every minute';
@@ -780,7 +781,7 @@ const ixName = id => ((C && C.prowlarr) || []).find(p => p.id === id)?.name || `
 async function loadCtl() {
   clearTimeout(ctlTimer);
   try {
-    const r = await fetch('/api/ctl', {cache:'no-store'}); C = await r.json();
+    const r = await fetch('api/ctl', {cache:'no-store'}); C = await r.json();
     renderCtl();
   } catch (e) { $('ctlBanner').innerHTML = $('setBanner').innerHTML = `<div class="banner bad">Couldn't load the controls (${esc(e.message)}).</div>`; }
   if (tab === 'tasks' || tab === 'settings' || waitFor) ctlTimer = setTimeout(loadCtl, waitFor ? 2500 : 8000);
@@ -827,7 +828,7 @@ function updSaveBar() {
 
 async function send(body, what) {
   try {
-    const r = await fetch('/api/ctl', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'crossseed-dash'}, body: JSON.stringify(Object.assign({summary: what}, body))});
+    const r = await fetch('api/ctl', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'crossseed-dash'}, body: JSON.stringify(Object.assign({summary: what}, body))});
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
     waitFor = {id: j.id, what}; renderCtl(); loadCtl();
@@ -1019,7 +1020,7 @@ const SIZE_RULE_TEXT = 'Seed time is worked out from the torrent\'s size: 3 days
 const tnorm = rows => JSON.stringify(rows.map(r => [r.host.trim().toLowerCase(), r.name||'', r.aliases||'', r.seed_days||'', r.ratio||'', r.ratio_floor||'', r.formula||'', !!r.bonus_points, r.notes||'']));
 async function loadTrackers() {
   try {
-    const r = await fetch('/api/trackers', {cache:'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status);
+    const r = await fetch('api/trackers', {cache:'no-store'}); if (!r.ok) throw new Error('HTTP ' + r.status);
     TE = await r.json();
     trows = Object.entries(TE.trackers).map(([host, v]) => ({host, name: v.name || '', aliases: (v.aliases || []).join(', '), seed_days: v.seed_days ?? '',
       ratio: v.ratio ?? '', ratio_floor: v.ratio_floor ?? '', formula: v.formula ? 'size' : '', bonus_points: !!v.bonus_points, notes: v.notes || '', _saved: true}));
@@ -1078,7 +1079,7 @@ $('teSave').onclick = async () => {
   }
   $('teSave').disabled = true;
   try {
-    const res = await fetch('/api/trackers', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'crossseed-dash'}, body: JSON.stringify({trackers: out})});
+    const res = await fetch('api/trackers', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'crossseed-dash'}, body: JSON.stringify({trackers: out})});
     const j = await res.json().catch(() => ({}));
     if (!res.ok) { teMsg('bad', `<b>Not saved:</b> ${esc(j.error || 'HTTP ' + res.status)}`); return; }
     teMsg('ok', `<b>Saved.</b> ${j.count} tracker${j.count === 1 ? '' : 's'}; the page now uses the new names and rules.`);

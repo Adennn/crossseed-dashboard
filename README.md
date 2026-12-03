@@ -209,6 +209,7 @@ Rules change; check each tracker's own rules page.
 | `DATA_DIRS` | | cross-seed's `dataDirs`, for the "search one title" picker |
 | `HIDE_INDEXERS` | | Regex of indexer names to leave off the page |
 | `SNAP_SECONDS` | `1800` | Snapshot interval |
+| `CROSSSEED_TZ` | `UTC` | The time zone cross-seed writes its logs in (set it if your cross-seed container has `TZ`) |
 | `PORT` | `8095` | Listen port |
 | `DEMO` | | `1` for demo data |
 
@@ -248,6 +249,10 @@ Prefer cron on the host instead of a sidecar? Run the helper there with the same
 ## Not affiliated
 
 This is a community project. It isn't part of cross-seed, qBittorrent or Prowlarr.
+
+## Development
+
+Run the tests with `python3 -m unittest discover -s tests` (Python 3.9+, no extra packages). Try the page with `DEMO=1 STATIC_DIR=. STATE_DIR=/tmp/xsdash python3 app.py`.
 
 ## Changes
 

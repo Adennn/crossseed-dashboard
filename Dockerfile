@@ -1,6 +1,6 @@
 FROM python:3.13.1-alpine
 # docker-cli is only used by the optional crossseed-ctl helper (settings and tasks); the dashboard never calls it
-RUN apk add --no-cache docker-cli \
+RUN apk add --no-cache docker-cli tzdata \
  && addgroup -g 1001 dash && adduser -D -H -u 1001 -G dash dash \
  && mkdir -p /state /config && chown 1001:1001 /state
 COPY app.py demo.py crossseed-ctl.py trackers.example.json /app/

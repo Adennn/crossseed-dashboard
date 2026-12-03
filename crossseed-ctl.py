@@ -363,6 +363,9 @@ def write_config(new, note):
         if k in new: new[k] = "@@CODE:%s@@" % k
     stamp = time.strftime("%Y%m%d-%H%M%S")
     bak = "%s.bak-%s-dash" % (CFG, stamp)
+    n = 1
+    while os.path.exists(bak):          # two saves in the same second must not overwrite the older backup
+        n += 1; bak = "%s.bak-%s-%d-dash" % (CFG, stamp, n)
     shutil.copy2(CFG, bak)
     body = ('"use strict";\n// Written by the cross-seed dashboard %s: %s\n'
             '// Previous version: %s\nmodule.exports = %s;\n') % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), note, os.path.basename(bak), _with_code(json.dumps(new, indent=4), code))
@@ -373,7 +376,7 @@ def write_config(new, note):
     if os.geteuid() == 0:   # running as root (sidecar): give the file back to cross-seed's user
         os.chown(tmp, st.st_uid, st.st_gid); os.chown(bak, st.st_uid, st.st_gid)
     os.replace(tmp, CFG)
-    for old in sorted(glob.glob(CFG + ".bak-*-dash"))[:-KEEP_BACKUPS]: os.remove(old)
+    for old in sorted(glob.glob(CFG + ".bak-*-dash"), key=lambda p: (os.path.getmtime(p), p))[:-KEEP_BACKUPS]: os.remove(old)
     return bak
 
 

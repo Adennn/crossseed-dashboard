@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.5.0
+- Automated tests (49) run on every push: sign-in, OIDC (including tampered tokens), CSRF checks, tracker editor, the settings helper's rules, setup check and awkward data (HTML in names, empty or broken databases).
+- Fixed: a login or request body that wasn't a JSON object dropped the connection instead of answering.
+- Fixed: two settings saves within one second overwrote the older config.js backup.
+- Upload snapshots are thinned out over time (all for 14 days, then hourly, then daily after 120 days), so big libraries stay fast.
+- `CROSSSEED_TZ`: set it if your cross-seed container has a TZ, so Activity times are right.
+- Trackers on two-part domains (`.co.uk`, `.com.au`, ...) are no longer merged together.
+- The page sends you to the login page when your session ends, and works behind a reverse-proxy sub-path.
+- Upload speeds over 1 GB/s show as GB/s.
+
 ## 1.4.0
 - Setup check: problems such as an unreachable qBittorrent, a wrong login, a missing cross-seed.db or no cross-seeds found are shown at the top of the page in plain English, with how to fix them.
 - Unraid template (`unraid/crossseed-dashboard.xml`).
