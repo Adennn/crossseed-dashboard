@@ -95,12 +95,47 @@ Then use `image: crossseed-dashboard:local` in the compose file. Without Docker:
 
 ### Sign-in
 
-The page lists your torrents and trackers, so don't leave it open. Pick one:
+The page lists your torrents and trackers, so don't leave it open. Pick one or more:
 
-- **Built-in login:** set `DASH_PASSWORD` (or `DASH_PASSWORD_FILE` for Docker secrets). One shared password, a signed cookie that lasts `SESSION_DAYS` (30), five wrong tries locks out an address for 5 minutes. Behind HTTPS, set `COOKIE_SECURE=1` unless your proxy sends `X-Forwarded-Proto`.
-- **Your reverse proxy's forward auth** (Authelia, Authentik, oauth2-proxy, Caddy/Traefik forward_auth…): set `AUTH_HEADER` to the header that carries the user name (for example `Remote-User` or `X-authentik-username`) and `TRUSTED_PROXIES` to the proxy's IP, hostname or CIDR. Requests from anywhere else, or without the header, are refused. Make sure the proxy strips that header from incoming requests.
+- **Password:** set `DASH_PASSWORD` (or `DASH_PASSWORD_FILE` for Docker secrets). One shared password; five wrong tries locks out an address for 5 minutes.
+- **Your identity provider (OpenID Connect):** a "Sign in with …" button for Authentik, Authelia, Pocket ID, Keycloak, Zitadel and others. No reverse-proxy setup needed. See below.
+- **Your reverse proxy's forward auth:** if you already protect apps this way, set `AUTH_HEADER` to the header that carries the user name (for example `Remote-User` or `X-authentik-username`) and `TRUSTED_PROXIES` to the proxy's IP, hostname or CIDR. Requests from anywhere else, or without the header, are refused. Make sure the proxy strips that header from incoming requests.
 
-With neither, the dashboard still runs (read-only) and prints a warning at start-up, and the Settings and Tasks tabs stay off.
+Password and OIDC can be used together; the login page then shows both. Sessions last `SESSION_DAYS` (30). Behind HTTPS, set `COOKIE_SECURE=1` unless your proxy sends `X-Forwarded-Proto`.
+
+With none of these, the dashboard still runs (read-only) and prints a warning at start-up, and the Settings and Tasks tabs stay off.
+
+#### Sign in with your identity provider (OIDC)
+
+1. In your identity provider, create an **OAuth2 / OpenID Connect** client (confidential, authorisation code flow) with this redirect URL:
+   ```
+   https://crossseed.example.com/oidc/callback
+   ```
+   (your dashboard's address plus `/oidc/callback`).
+2. Add three settings to the dashboard and restart it:
+   ```yaml
+   OIDC_ISSUER: https://auth.example.com/application/o/crossseed/
+   OIDC_CLIENT_ID: the client ID
+   OIDC_CLIENT_SECRET: the client secret
+   OIDC_NAME: Authentik                 # optional: the button says "Sign in with Authentik"
+   ```
+3. Open the dashboard and choose **Sign in with …**.
+
+Who gets in: everyone your provider lets through. Limit it there (for example Authentik's application bindings), or set `OIDC_ALLOWED_USERS` (user names or emails) and/or `OIDC_ALLOWED_GROUPS` (needs a `groups` claim).
+
+Where to find the issuer URL:
+
+| Provider | Create the client in | Issuer (`OIDC_ISSUER`) |
+|---|---|---|
+| Authentik | Applications → Create with provider → OAuth2/OpenID Provider | `https://auth.example.com/application/o/<app-slug>/` |
+| Authelia | `identity_providers.oidc.clients` in its config (`authorization_policy`, `redirect_uris`, `scopes: [openid, profile, email, groups]`) | `https://auth.example.com` |
+| Pocket ID | OIDC Clients → Add | `https://id.example.com` |
+| Keycloak | Clients → Create (Client authentication on) | `https://kc.example.com/realms/<realm>` |
+| Zitadel | Projects → New application → Web, "Code" | `https://<instance>.zitadel.cloud` |
+
+The dashboard talks to the provider from inside its container, so the issuer URL must be reachable from there. If your provider uses a certificate from your own CA (for example mkcert), mount the CA's PEM file and set `OIDC_CA_FILE` to its path. It also checks the provider's `issuer` matches `OIDC_ISSUER` exactly (a trailing slash doesn't matter). If the dashboard can't work out its own address (behind some proxies), set `OIDC_REDIRECT_URL` to the exact redirect URL.
+
+How it works: authorisation code flow with PKCE, a one-time state and nonce, and the client secret sent to the provider's token endpoint. The ID token's issuer, audience, nonce and expiry are checked; it comes straight from the provider over TLS, which OpenID Connect allows in place of checking its signature. The user name comes from `preferred_username` (then email, then subject).
 
 ### Tracker settings (optional)
 
@@ -137,6 +172,12 @@ Rules change; check each tracker's own rules page.
 | `QB_URL`, `QB_USER`, `QB_PASS` | `http://qbittorrent:8080` | qBittorrent Web UI |
 | `DASH_PASSWORD`, `DASH_PASSWORD_FILE` | | Built-in login |
 | `AUTH_HEADER`, `TRUSTED_PROXIES` | | Forward-auth sign-in |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (`_FILE`) | | OpenID Connect sign-in |
+| `OIDC_NAME` | `your identity provider` | Text on the sign-in button |
+| `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | | Limit who can sign in (comma separated) |
+| `OIDC_SCOPES` | `openid profile email` | Add `groups` if your provider needs it for group checks |
+| `OIDC_REDIRECT_URL` | from the request | Override the redirect URL |
+| `OIDC_CA_FILE` | | Extra CA certificate (PEM) for a provider with a private certificate |
 | `SESSION_DAYS` | `30` | How long the built-in login lasts |
 | `COOKIE_SECURE` | | `1` to mark the cookie Secure |
 | `CONTROL` | `off` | `on` enables the Settings and Tasks tabs (needs a sign-in) |

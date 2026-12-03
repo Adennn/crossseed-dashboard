@@ -6,6 +6,8 @@
 #   QB_USER=admin
 #   QB_PASS=your-qbittorrent-password
 #   DASH_PASSWORD=pick-a-password
+#   (or, instead of or as well as a password, sign in with your identity provider: OIDC_ISSUER=...,
+#    OIDC_CLIENT_ID=..., OIDC_CLIENT_SECRET=..., OIDC_NAME=Authentik; see the README)
 #   CROSSSEED_CONFIG=/path/to/cross-seed/config      (the folder with cross-seed.db and logs/)
 # Deploy, then open http://<your-server>:8095
 
@@ -20,7 +22,11 @@ services:
       QB_URL: ${QB_URL:?set QB_URL to qBittorrent's Web UI address}
       QB_USER: ${QB_USER:-admin}
       QB_PASS: ${QB_PASS:?set QB_PASS in the stack's environment variables}
-      DASH_PASSWORD: ${DASH_PASSWORD:?set DASH_PASSWORD in the stack's environment variables}
+      DASH_PASSWORD: ${DASH_PASSWORD:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_NAME: ${OIDC_NAME:-your identity provider}
       LINK_DIRS: ${LINK_DIRS:-}
       TZ: ${TZ:-Etc/UTC}
     volumes:

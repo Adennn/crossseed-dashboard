@@ -18,6 +18,11 @@ services:
       QB_USER: admin
       QB_PASS: adminadmin                      # CHANGE ME: your qBittorrent password
       DASH_PASSWORD: pick-a-password           # the dashboard's own sign-in password
+      # Or sign in with Authentik, Authelia, Pocket ID, Keycloak... (see "Sign in with your identity provider" in the README):
+      # OIDC_ISSUER: https://auth.example.com/application/o/crossseed/
+      # OIDC_CLIENT_ID: your-client-id
+      # OIDC_CLIENT_SECRET: your-client-secret
+      # OIDC_NAME: Authentik
       TZ: Etc/UTC
     volumes:
       - /path/to/cross-seed/config:/cross-seed:ro   # CHANGE ME: the folder with cross-seed.db and logs/
