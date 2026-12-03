@@ -17,6 +17,12 @@ input:focus{outline:none;border-color:#7d6cb0;box-shadow:0 0 0 3px rgba(125,108,
 button{width:100%;margin-top:12px;font:inherit;font-weight:600;padding:11px;border:0;border-radius:11px;background:#5b4a9a;color:#fff;cursor:pointer}
 button:disabled{opacity:.6}
 .err{color:#b0233c;min-height:22px;margin-top:10px;font-size:14px}
+a.sso{display:block;margin-top:4px;font-weight:600;padding:11px;border-radius:11px;background:#5b4a9a;color:#fff;text-decoration:none}
+a.sso:focus-visible,button:focus-visible{outline:3px solid rgba(125,108,176,.45);outline-offset:2px}
+.or{display:flex;align-items:center;gap:10px;color:#6b6585;font-size:13px;margin:16px 0 12px}
+.or::before,.or::after{content:"";flex:1;height:1px;background:#e6dcef}
+#pwbox button{background:#f4eef8;color:#4a4466}
+#pwbox.only button{background:#5b4a9a;color:#fff}
 </style>
 </head>
 <body>
@@ -24,12 +30,26 @@ button:disabled{opacity:.6}
   <svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#7d6cb0"/><path d="M14 24h29l-7-7M50 40H21l7 7" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
   <h1>Cross-seed dashboard</h1>
   <p>Sign in to continue</p>
-  <label for="pw" style="position:absolute;left:-9999px">Password</label>
-  <input type="password" id="pw" autocomplete="current-password" placeholder="Password" required autofocus>
-  <button id="go">Sign in</button>
+  <a class="sso" id="sso" href="oidc/login" style="display:none"></a>
+  <div class="or" id="or" style="display:none">or</div>
+  <div id="pwbox" class="only">
+    <label for="pw" style="position:absolute;left:-9999px">Password</label>
+    <input type="password" id="pw" autocomplete="current-password" placeholder="Password" required>
+    <button id="go">Sign in</button>
+  </div>
   <div class="err" id="err" role="alert"></div>
 </form>
 <script>
+const err0 = new URLSearchParams(location.search).get('error');
+if (err0) document.getElementById('err').textContent = err0;
+fetch('api/auth-info').then(r => r.json()).then(a => {
+  const sso = document.getElementById('sso'), pwbox = document.getElementById('pwbox');
+  if (a.oidc) { sso.textContent = 'Sign in with ' + a.oidc_name; sso.style.display = ''; }
+  if (!a.password) { pwbox.style.display = 'none'; document.getElementById('pw').required = false; }
+  if (a.oidc && a.password) { document.getElementById('or').style.display = ''; pwbox.classList.remove('only'); }
+  if (!a.oidc && !a.password) document.getElementById('err').textContent = 'No sign-in method is set up.';
+  (a.oidc ? sso : document.getElementById('pw')).focus();
+}).catch(() => {});
 document.getElementById('f').onsubmit = async e => {
   e.preventDefault();
   const b = document.getElementById('go'), err = document.getElementById('err');

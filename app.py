@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -480,11 +480,13 @@ def data():
 
 
 # ---------------------------------------------------------------- sign-in
-# Two ways to protect the page:
-#   DASH_PASSWORD (or DASH_PASSWORD_FILE): built-in login, a signed cookie, the whole page needs it.
-#   AUTH_HEADER + TRUSTED_PROXIES: a reverse proxy with forward auth (Authelia, Authentik, oauth2-proxy...)
-#     signs people in and passes the user name in AUTH_HEADER. Requests that don't come from a trusted proxy
-#     with that header are refused.
+# Three ways to protect the page (password and OIDC can be used together):
+#   DASH_PASSWORD (or DASH_PASSWORD_FILE): built-in login with one shared password.
+#   OIDC_ISSUER + OIDC_CLIENT_ID + OIDC_CLIENT_SECRET: "Sign in with ..." through your identity provider
+#     (Authentik, Authelia, Pocket ID, Keycloak, Zitadel, ...). Authorisation code flow with PKCE.
+#   AUTH_HEADER + TRUSTED_PROXIES: a reverse proxy with forward auth signs people in and passes the user
+#     name in AUTH_HEADER. Requests that don't come from a trusted proxy with that header are refused.
+# Password and OIDC sign-ins get a signed session cookie (SESSION_DAYS).
 def _secret_env(name):
     if E(name + "_FILE"):
         with open(E(name + "_FILE")) as f: return f.read().strip()
@@ -492,9 +494,19 @@ def _secret_env(name):
 
 
 PASSWORD = _secret_env("DASH_PASSWORD")
+OIDC_ISSUER = E("OIDC_ISSUER", "").rstrip("/")
+OIDC_CLIENT_ID = E("OIDC_CLIENT_ID", "")
+OIDC_SECRET = _secret_env("OIDC_CLIENT_SECRET")
+OIDC_NAME = E("OIDC_NAME", "your identity provider")
+OIDC_SCOPES = E("OIDC_SCOPES", "openid profile email")
+OIDC_REDIRECT = E("OIDC_REDIRECT_URL", "")
+OIDC_USERS = {x.strip().lower() for x in E("OIDC_ALLOWED_USERS", "").split(",") if x.strip()}
+OIDC_GROUPS = {x.strip().lower() for x in E("OIDC_ALLOWED_GROUPS", "").split(",") if x.strip()}
+OIDC_CA = E("OIDC_CA_FILE", "")          # extra CA (PEM) for an identity provider with a private certificate
+OIDC_ON = bool(OIDC_ISSUER and OIDC_CLIENT_ID)
 AUTH_HEADER = E("AUTH_HEADER", "")
 TRUSTED = [x.strip() for x in E("TRUSTED_PROXIES", "").split(",") if x.strip()]
-AUTH_MODE = "password" if PASSWORD else "proxy" if AUTH_HEADER and TRUSTED else "none"
+AUTH_MODE = "login" if PASSWORD or OIDC_ON else "proxy" if AUTH_HEADER and TRUSTED else "none"
 SESSION_DAYS = int(E("SESSION_DAYS", "30"))
 COOKIE = "xsdash"
 CONTROL_ON = DEMO or (E("CONTROL", "off").lower() in ("on", "1", "true", "yes") and AUTH_MODE != "none")
@@ -513,21 +525,46 @@ def _key():
         return k
 
 
-def make_cookie():
+def _b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def _unb64(s): return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+
+
+def _binding(method):
+    # changing the password (or the OIDC client) changes this, which signs everyone out
+    src = PASSWORD if method == "pw" else OIDC_ISSUER + "|" + OIDC_CLIENT_ID
+    return hashlib.sha256(src.encode()).hexdigest()
+
+
+def make_cookie(user, method):
     exp = str(int(time.time() + SESSION_DAYS * 86400))
-    # the password's hash is part of the signature, so changing the password signs everyone out
-    sig = hmac.new(_key(), (exp + hashlib.sha256(PASSWORD.encode()).hexdigest()).encode(), "sha256").hexdigest()
-    return exp + "." + sig
+    u = _b64(user.encode())
+    sig = hmac.new(_key(), "|".join((exp, u, method, _binding(method))).encode(), "sha256").hexdigest()
+    return ".".join((exp, u, method, sig))
 
 
-def cookie_ok(handler):
+def cookie_user(handler):
     for part in (handler.headers.get("Cookie") or "").split(";"):
         k, _, v = part.strip().partition("=")
-        if k == COOKIE and "." in v:
-            exp, sig = v.split(".", 1)
-            good = hmac.new(_key(), (exp + hashlib.sha256(PASSWORD.encode()).hexdigest()).encode(), "sha256").hexdigest()
-            return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, good)
-    return False
+        if k != COOKIE: continue
+        bits = v.split(".")
+        if len(bits) != 4: return ""
+        exp, u, method, sig = bits
+        if method not in ("pw", "oidc") or (method == "pw" and not PASSWORD) or (method == "oidc" and not OIDC_ON): return ""
+        good = hmac.new(_key(), "|".join((exp, u, method, _binding(method))).encode(), "sha256").hexdigest()
+        if exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, good):
+            try: return _unb64(u).decode()[:100]
+            except Exception: return ""
+        return ""
+    return ""
+
+
+def session_header(handler, user, method):
+    secure = "; Secure" if (handler.headers.get("X-Forwarded-Proto") == "https" or E("COOKIE_SECURE") == "1") else ""
+    # Lax, not Strict: the OIDC callback arrives as a redirect from another site. Changes are still
+    # protected by the Origin check and the X-Requested-With header.
+    return ("Set-Cookie", "%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Lax%s" % (COOKIE, make_cookie(user, method), SESSION_DAYS * 86400, secure))
 
 
 def _trusted_ips():
@@ -545,13 +582,106 @@ def _trusted_ips():
 
 def who(handler):
     """The signed-in user's name, '' if not signed in."""
-    if AUTH_MODE == "password": return "admin" if cookie_ok(handler) else ""
+    if AUTH_MODE == "login": return cookie_user(handler)
     if AUTH_MODE == "proxy":
         try: ip = ipaddress.ip_address(handler.client_address[0])
         except ValueError: return ""
         if not any(ip in n for n in _trusted_ips()): return ""
         return (handler.headers.get(AUTH_HEADER) or "").strip()[:100]
     return "demo" if DEMO else ""
+
+
+# ---------------------------------------------------------------- OIDC
+_oidc = {"conf": None, "t": 0}
+_pending = {}   # state -> (nonce, verifier, created)
+
+
+def _ssl():
+    import ssl
+    ctx = ssl.create_default_context()
+    if OIDC_CA: ctx.load_verify_locations(OIDC_CA)
+    return ctx
+
+
+def _fetch(url, data=None, headers=None):
+    if not url.startswith("https://") and E("OIDC_ALLOW_HTTP") != "1":
+        raise RuntimeError("the identity provider must use https (set OIDC_ALLOW_HTTP=1 only for testing)")
+    req = urllib.request.Request(url, data=data, headers=dict({"Accept": "application/json", "User-Agent": "crossseed-dashboard"}, **(headers or {})))
+    with urllib.request.urlopen(req, timeout=15, context=_ssl() if url.startswith("https://") else None) as r:
+        return json.loads(r.read())
+
+
+def oidc_conf():
+    if _oidc["conf"] and time.time() - _oidc["t"] < 3600: return _oidc["conf"]
+    c = _fetch(OIDC_ISSUER + "/.well-known/openid-configuration")
+    if c.get("issuer", "").rstrip("/") != OIDC_ISSUER:
+        raise RuntimeError("the provider says its issuer is %r, not OIDC_ISSUER %r" % (c.get("issuer"), OIDC_ISSUER))
+    _oidc.update(conf=c, t=time.time())
+    return c
+
+
+def redirect_uri(handler):
+    if OIDC_REDIRECT: return OIDC_REDIRECT
+    if ORIGIN: return ORIGIN + "/oidc/callback"
+    proto = handler.headers.get("X-Forwarded-Proto") or "http"
+    host = (handler.headers.get("X-Forwarded-Host") or handler.headers.get("Host") or "").split(",")[0].strip()
+    return "%s://%s/oidc/callback" % (proto, host)
+
+
+def oidc_start(handler):
+    c = oidc_conf()
+    now = time.time()
+    for k in [k for k, v in _pending.items() if now - v[2] > 600]: _pending.pop(k, None)
+    if len(_pending) > 500: raise RuntimeError("too many sign-ins in progress")
+    state, nonce, verifier = _b64(os.urandom(24)), _b64(os.urandom(24)), _b64(os.urandom(48))
+    _pending[state] = (nonce, verifier, now)
+    q = urllib.parse.urlencode({"response_type": "code", "client_id": OIDC_CLIENT_ID, "redirect_uri": redirect_uri(handler),
+                                "scope": OIDC_SCOPES, "state": state, "nonce": nonce,
+                                "code_challenge": _b64(hashlib.sha256(verifier.encode()).digest()), "code_challenge_method": "S256"})
+    ep = c["authorization_endpoint"]
+    return ep + ("&" if "?" in ep else "?") + q, state
+
+
+def oidc_finish(handler, params, state_cookie):
+    """Returns the user name, or raises ValueError with something to show on the login page."""
+    if params.get("error"): raise ValueError("%s said: %s" % (OIDC_NAME, params.get("error_description") or params["error"]))
+    state, code = params.get("state", ""), params.get("code", "")
+    p = _pending.pop(state, None)
+    if not state or not p or not hmac.compare_digest(state, state_cookie or "") or time.time() - p[2] > 600:
+        raise ValueError("that sign-in link expired or was opened in another browser; try again")
+    nonce, verifier, _ = p
+    c = oidc_conf()
+    body = {"grant_type": "authorization_code", "code": code, "redirect_uri": redirect_uri(handler), "code_verifier": verifier}
+    headers = {"Content-Type": "application/x-www-form-urlencoded"}
+    methods = c.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    if "client_secret_basic" in methods:
+        headers["Authorization"] = "Basic " + base64.b64encode(("%s:%s" % (urllib.parse.quote(OIDC_CLIENT_ID, safe=""), urllib.parse.quote(OIDC_SECRET, safe=""))).encode()).decode()
+    else:
+        body.update(client_id=OIDC_CLIENT_ID, client_secret=OIDC_SECRET)
+    try: tok = _fetch(c["token_endpoint"], urllib.parse.urlencode(body).encode(), headers)
+    except urllib.error.HTTPError as e:
+        raise ValueError("%s refused the sign-in (HTTP %d). Check the client ID, secret and redirect URL." % (OIDC_NAME, e.code))
+    # The ID token came straight from the token endpoint over TLS, which OIDC Core 3.1.3.7 accepts
+    # in place of checking its signature. Its claims are still checked.
+    try: claims = json.loads(_unb64(tok["id_token"].split(".")[1]))
+    except Exception: raise ValueError("%s didn't return a usable ID token" % OIDC_NAME)
+    aud = claims.get("aud"); aud = aud if isinstance(aud, list) else [aud]
+    if str(claims.get("iss", "")).rstrip("/") != OIDC_ISSUER or OIDC_CLIENT_ID not in aud or claims.get("nonce") != nonce \
+            or not isinstance(claims.get("exp"), (int, float)) or claims["exp"] < time.time() - 60:
+        raise ValueError("the ID token from %s didn't check out (issuer, audience, nonce or expiry)" % OIDC_NAME)
+    info = dict(claims)
+    if c.get("userinfo_endpoint") and tok.get("access_token"):
+        try: info.update(_fetch(c["userinfo_endpoint"], headers={"Authorization": "Bearer " + tok["access_token"]}))
+        except Exception as e: print("oidc userinfo failed:", type(e).__name__, flush=True)
+    if info.get("sub") != claims.get("sub"): raise ValueError("%s returned mismatched user info" % OIDC_NAME)
+    user = str(info.get("preferred_username") or info.get("email") or info.get("sub"))[:100]
+    names = {str(info.get(k) or "").lower() for k in ("preferred_username", "email", "sub")} - {""}
+    groups = info.get("groups") or []
+    groups = {str(g.get("name") if isinstance(g, dict) else g).lower() for g in (groups if isinstance(groups, list) else [groups])}
+    if (OIDC_USERS or OIDC_GROUPS) and not (names & OIDC_USERS or groups & OIDC_GROUPS):
+        print("oidc: %s isn't in OIDC_ALLOWED_USERS/GROUPS" % user, flush=True)
+        raise ValueError("%s isn't allowed to use this dashboard" % user)
+    return user
 
 
 # ---------------------------------------------------------------- tracker editor (the page's own trackers.json)
@@ -709,12 +839,32 @@ class H(http.server.BaseHTTPRequestHandler):
             if icon: return self.static(icon)
             if path == "/login": return self.static("login.html")
             if path == "/logout":
-                self.send_response(303); self.send_header("Location", "login")
-                self.send_header("Set-Cookie", "%s=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict" % COOKIE)
-                self.send_header("Content-Length", "0"); return self.end_headers()
+                return self.redirect("login", [("Set-Cookie", "%s=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax" % COOKIE)])
+            if path == "/api/auth-info":
+                return self.send(200, json.dumps({"password": bool(PASSWORD), "oidc": OIDC_ON, "oidc_name": OIDC_NAME}).encode(), "application/json")
+            if path == "/oidc/login":
+                if not OIDC_ON: return self.send(404, b"OIDC isn't set up", "text/plain")
+                try: url, state = oidc_start(self)
+                except Exception as e:
+                    print("oidc start failed:", type(e).__name__, e, flush=True)
+                    return self.redirect("../login?error=" + urllib.parse.quote("Couldn't reach %s (%s)" % (OIDC_NAME, type(e).__name__)))
+                secure = "; Secure" if (self.headers.get("X-Forwarded-Proto") == "https" or E("COOKIE_SECURE") == "1") else ""
+                return self.redirect(url, [("Set-Cookie", "xsdash_oidc=%s; Max-Age=600; Path=/; HttpOnly; SameSite=Lax%s" % (state, secure))])
+            if path == "/oidc/callback":
+                if not OIDC_ON: return self.send(404, b"OIDC isn't set up", "text/plain")
+                params = {k: v[0] for k, v in urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query).items()}
+                sc = next((p.strip().partition("=")[2] for p in (self.headers.get("Cookie") or "").split(";") if p.strip().startswith("xsdash_oidc=")), "")
+                clear = ("Set-Cookie", "xsdash_oidc=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax")
+                try: user = oidc_finish(self, params, sc)
+                except ValueError as e: return self.redirect("../login?error=" + urllib.parse.quote(str(e)[:300]), [clear])
+                except Exception as e:
+                    print("oidc callback failed:", type(e).__name__, e, flush=True)
+                    return self.redirect("../login?error=" + urllib.parse.quote("Sign-in failed (%s)" % type(e).__name__), [clear])
+                print("signed in with OIDC:", user, flush=True)
+                return self.redirect("../", [clear, session_header(self, user, "oidc")])
             if AUTH_MODE != "none" and not who(self):
                 if path.startswith("/api/"): return self.send(401, b'{"error":"sign in first"}', "application/json")
-                if AUTH_MODE == "password":
+                if AUTH_MODE == "login":
                     self.send_response(303); self.send_header("Location", "login"); self.send_header("Content-Length", "0"); return self.end_headers()
                 return self.send(403, b"not signed in (check AUTH_HEADER and TRUSTED_PROXIES)", "text/plain")
             if path == "/api/data": return self.send(200, data(), "application/json")
@@ -726,6 +876,11 @@ class H(http.server.BaseHTTPRequestHandler):
         except Exception as e:
             print("request error:", path, type(e).__name__, e, flush=True)
             self.send(500, json.dumps({"error": type(e).__name__}).encode(), "application/json")
+
+    def redirect(self, location, headers=()):
+        self.send_response(303); self.send_header("Location", location)
+        for k, v in headers: self.send_header(k, v)
+        self.send_header("Cache-Control", "no-store"); self.send_header("Content-Length", "0"); self.end_headers()
 
     def static(self, name):
         try:
@@ -787,7 +942,7 @@ def login(handler):
     j = lambda code, obj, extra=(): (handler.send_response(code), [handler.send_header(k, v) for k, v in extra],
                                      handler.send_header("Content-Type", "application/json"), handler.send_header("Content-Length", str(len(json.dumps(obj)))),
                                      handler.end_headers(), handler.wfile.write(json.dumps(obj).encode()))
-    if AUTH_MODE != "password": return j(404, {"error": "the built-in login is off"})
+    if not PASSWORD: return j(404, {"error": "password sign-in is off"})
     if not same_origin(handler): return j(403, {"error": "bad request origin"})
     ip = handler.client_address[0]
     f = fails.get(ip, [0, 0])
@@ -798,8 +953,7 @@ def login(handler):
     except ValueError: return j(400, {"error": "bad request"})
     if hmac.compare_digest(hashlib.sha256(str(body.get("password", "")).encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
         fails.pop(ip, None)
-        secure = "; Secure" if (handler.headers.get("X-Forwarded-Proto") == "https" or E("COOKIE_SECURE") == "1") else ""
-        return j(200, {"ok": True}, [("Set-Cookie", "%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Strict%s" % (COOKIE, make_cookie(), SESSION_DAYS * 86400, secure))])
+        return j(200, {"ok": True}, [session_header(handler, "admin", "pw")])
     fails[ip] = [f[0] + 1 if time.time() - f[1] < 300 else 1, time.time()]
     time.sleep(1)
     return j(401, {"error": "wrong password"})
@@ -821,11 +975,11 @@ if DEMO:
 if __name__ == "__main__":
     if not DEMO: threading.Thread(target=snapshotter, daemon=True).start()
     print("crossseed-dash %s listening on %d%s" % (VERSION, PORT, " (DEMO data)" if DEMO else ""), flush=True)
-    print("sign-in: %s; settings and tasks: %s" % ({"password": "built-in password", "proxy": "header %s from %s" % (AUTH_HEADER, ", ".join(TRUSTED)),
+    print("sign-in: %s; settings and tasks: %s" % ({"login": " + ".join(x for x in ("password" if PASSWORD else "", "OIDC (%s)" % OIDC_ISSUER if OIDC_ON else "") if x), "proxy": "header %s from %s" % (AUTH_HEADER, ", ".join(TRUSTED)),
                                                     "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
     if AUTH_MODE == "none" and not DEMO:
         print("WARNING: no sign-in is configured. Anyone who can reach port %d sees your torrent list. Set DASH_PASSWORD, "
-              "or AUTH_HEADER + TRUSTED_PROXIES behind a proxy with forward auth." % PORT, flush=True)
+              "OIDC_ISSUER + OIDC_CLIENT_ID + OIDC_CLIENT_SECRET, or AUTH_HEADER + TRUSTED_PROXIES." % PORT, flush=True)
         if E("CONTROL", "off").lower() in ("on", "1", "true", "yes"):
             print("WARNING: CONTROL=on was ignored because no sign-in is configured.", flush=True)
     Server(("0.0.0.0", PORT), H).serve_forever()

@@ -416,7 +416,7 @@ function render() {
 function header() {
   document.querySelectorAll('#tabs [data-t=tasks], #tabs [data-t=settings]').forEach(b => b.style.display = D.control ? '' : 'none');
   if ((tab === 'tasks' || tab === 'settings') && !D.control) showTab('overview');
-  $('signout').style.display = D.auth === 'password' ? '' : 'none';
+  $('signout').style.display = D.auth === 'login' ? '' : 'none';
   const qbOk = D.qb.status === 'connected';
   $('qbPill').className = 'pill ' + (qbOk ? '' : 'warn'); $('qbTxt').textContent = qbOk ? `qBittorrent ↑ ${S(D.qb.up)}` : `qBittorrent ${D.qb.status||'unknown'}`;
   const rss = (D.search.jobs||{}).rss, stale = !rss || Date.now()/1000 - rss > 3*3600;
