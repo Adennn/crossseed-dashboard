@@ -33,6 +33,7 @@ def _setup():
     d = app.STATE_DIR    # app.py already points this at a temp folder in demo mode (it also holds the sign-in key)
     os.makedirs(os.path.join(d, "logs"), exist_ok=True)
     app.STATE = os.path.join(d, "crossseed-dash.db")
+    app.CS_DIR = d
     app.CS_DB = os.path.join(d, "cross-seed.db")
     app.LOGS = os.path.join(d, "logs")
     app.LINK_DIRS = ["/data/cross-seed"]

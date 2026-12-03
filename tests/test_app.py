@@ -331,6 +331,7 @@ class Demo(unittest.TestCase):
             app.login("pw-123456")
             d = data_ok(app)
             self.assertGreater(d["totals"]["xs"]["n"], 10)
+            self.assertEqual([x["title"] for x in d["setup"] if x["level"] in ("bad", "warn")], [])
             self.assertTrue(app.json("/api/trackers")[1]["editable"])
             self.assertEqual(app.post("/api/ctl", {"kind": "job", "name": "rss"})[0], 202)
         finally: app.close()

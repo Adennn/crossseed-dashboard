@@ -1,5 +1,8 @@
 # Changelog
 
+## 1.5.1
+- Demo mode no longer shows a "Nothing is mounted" warning.
+
 ## 1.5.0
 - Automated tests (49) run on every push: sign-in, OIDC (including tampered tokens), CSRF checks, tracker editor, the settings helper's rules, setup check and awkward data (HTML in names, empty or broken databases).
 - Fixed: a login or request body that wasn't a JSON object dropped the connection instead of answering.
