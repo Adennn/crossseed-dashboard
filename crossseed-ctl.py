@@ -278,6 +278,17 @@ def restart_and_verify(timeout=60):
 
 
 # ------------------------------------------------------------------ settings
+CODE_RX = re.compile(r"""^\s*["']?([A-Za-z_]\w*)["']?\s*:\s*(require\([^\n]*?\)(?:\.[\w.]+)?)\s*,?\s*(?://.*)?$""", re.M)
+
+
+def code_keys():
+    """Settings whose value is code in config.js, e.g. blockList: require("./list.json"). They are never
+    rewritten as plain values (that would freeze them); write_config puts the expression back."""
+    try:
+        with open(CFG) as f: return dict(CODE_RX.findall(f.read()))
+    except OSError: return {}
+
+
 def validate(changes, cfg, pkey, plist):
     """Returns (new_cfg, list of human-readable changes) or raises ValueError."""
     if not isinstance(changes, dict) or not changes: raise ValueError("no changes")
@@ -285,6 +296,7 @@ def validate(changes, cfg, pkey, plist):
     said = []
     for k, v in changes.items():
         spec = CAT.get(k)
+        if k in code_keys(): raise ValueError("%s is set by code in config.js (%s), so change it there" % (k, code_keys()[k]))
         if not spec: raise ValueError("%s isn't a setting the dashboard can change" % k)
         kind = spec["kind"]
         if kind == "locked": raise ValueError("%s holds passwords or keys, so it can only be changed in config.js" % k)
@@ -339,12 +351,21 @@ def validate(changes, cfg, pkey, plist):
     return new, said
 
 
+def _with_code(js, code):
+    for k, expr in code.items(): js = js.replace(json.dumps("@@CODE:%s@@" % k), expr)
+    return js
+
+
 def write_config(new, note):
+    new = dict(new)
+    code = code_keys()
+    for k in code:
+        if k in new: new[k] = "@@CODE:%s@@" % k
     stamp = time.strftime("%Y%m%d-%H%M%S")
     bak = "%s.bak-%s-dash" % (CFG, stamp)
     shutil.copy2(CFG, bak)
     body = ('"use strict";\n// Written by the cross-seed dashboard %s: %s\n'
-            '// Previous version: %s\nmodule.exports = %s;\n') % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), note, os.path.basename(bak), json.dumps(new, indent=4))
+            '// Previous version: %s\nmodule.exports = %s;\n') % (time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime()), note, os.path.basename(bak), _with_code(json.dumps(new, indent=4), code))
     st = os.stat(CFG)
     tmp = CFG + ".tmp-dash"
     with open(tmp, "w") as f: f.write(body)
@@ -434,8 +455,11 @@ def handle(req, cfg, pkey, plist):
 # ------------------------------------------------------------------ status
 def publish(cfg, plist, current=None):
     present = {}
+    code = code_keys()
     for k, spec in CAT.items():
-        if spec["kind"] == "locked":
+        if k in code:
+            present[k] = {"locked": True, "value": "set by code in config.js: %s" % code[k], "set": True}
+        elif spec["kind"] == "locked":
             v = cfg.get(k)
             if k == "apiKey": shown = "set in config.js" if v else "automatic (from cross-seed's database)"
             elif isinstance(v, list): shown = [host_only(x) for x in v]
