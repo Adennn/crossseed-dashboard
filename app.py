@@ -1,0 +1,728 @@
+#!/usr/bin/env python3
+"""Cross-seed dashboard: what cross-seed added to qBittorrent and how much it uploads.
+
+Python stdlib only. Read-only towards everything else:
+  - qBittorrent Web API (GET torrents/info and transfer/info only; login is the only POST)
+  - cross-seed's SQLite DB and logs (read-only mount): match decisions, searches per indexer, activity
+  - optional trackers.json: display names, seeding rules and account ratio floors per tracker
+Its own SQLite DB (STATE_DIR/crossseed-dash.db) holds upload snapshots every 30 minutes.
+Never returns tracker URLs, passkeys or cross-seed download links: only hostnames.
+
+Settings and tasks are off unless CONTROL=on. Changes are only queued here (STATE_DIR/queue);
+crossseed-ctl.py applies them. See README.md.
+"""
+import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
+
+E = os.environ.get
+VERSION = "1.0.0"
+QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
+CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
+CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
+STATE_DIR = E("STATE_DIR", "/state")
+STATE = os.path.join(STATE_DIR, "crossseed-dash.db")
+STATIC = E("STATIC_DIR", "/app/static")
+TRACKERS_FILE = E("TRACKERS_FILE", "/config/trackers.json")
+SNAP_EVERY = int(E("SNAP_SECONDS", "1800"))
+PORT = int(E("PORT", "8095"))
+DEMO = E("DEMO", "") not in ("", "0", "false", "no")
+CACHE_FOR = 60
+TIMEOUT = 15
+
+# how a torrent counts as a cross-seed: cross-seed's tag, its link category, or a save path under one of its linkDirs
+XS_TAGS = {x.strip() for x in E("XSEED_TAGS", "cross-seed").split(",") if x.strip()}
+XS_CAT = E("XSEED_CATEGORY_PREFIX", "cross-seed")
+LINK_DIRS = [x.strip().rstrip("/") for x in E("LINK_DIRS", "").split(",") if x.strip()]
+DATA_DIRS = [x.strip().rstrip("/") for x in E("DATA_DIRS", "").split(",") if x.strip()]
+MATCH = ("MATCH", "MATCH_SIZE_ONLY", "MATCH_PARTIAL")
+# indexers to leave off the page (regex on the indexer name), e.g. ones you removed but whose history is still in cross-seed.db
+HIDE = re.compile(E("HIDE_INDEXERS", "") or r"(?!x)x", re.I)
+
+
+def load_trackers():
+    """trackers.json -> (aliases, display names, rules, ratio floors). All optional."""
+    try:
+        with open(TRACKERS_FILE) as f: raw = json.load(f)
+    except FileNotFoundError: raw = {}
+    except Exception as e:
+        print("couldn't read %s: %s" % (TRACKERS_FILE, e), flush=True); raw = {}
+    alias, names, rl, floors = {}, {}, {}, {}
+    for host, t in (raw.get("trackers") or {}).items():
+        host = host.lower()
+        if t.get("name"): names[host] = t["name"]
+        for a in t.get("aliases") or []: alias[a.lower()] = host
+        if t.get("seed_days") or t.get("ratio") or t.get("formula"):
+            rl[host] = {"days": t.get("seed_days"), "ratio": t.get("ratio"), "formula": t.get("formula") or "",
+                        "notes": t.get("notes") or "", "bonus": bool(t.get("bonus_points"))}
+        if t.get("ratio_floor"): floors[host] = float(t["ratio_floor"])
+    return alias, names, rl, floors
+
+
+ALIAS, PRETTY, RULES, FLOORS = load_trackers()
+
+
+def tracker_of(url):
+    """Hostname -> registrable domain (last two labels) -> alias. Never returns the URL itself."""
+    host = urllib.parse.urlparse(url or "").hostname or ""
+    if not host: return ""
+    if host.count(".") >= 2 and not host.replace(".", "").isdigit():
+        host = ".".join(host.split(".")[-2:])
+    return ALIAS.get(host, host)
+
+
+def pretty(host):
+    if host in PRETTY: return PRETTY[host]
+    if not host: return "unknown"
+    return host.rsplit(".", 1)[0].capitalize() if "." in host and not host.replace(".", "").isdigit() else host
+
+
+def ro(path):
+    c = sqlite3.connect("file:%s?mode=ro" % path, uri=True, timeout=10)
+    c.execute("pragma temp_store=memory")
+    return c
+
+
+# ---------------------------------------------------------------- qBittorrent
+class Qbit:
+    def __init__(self):
+        self.op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        self.ok = False
+        self.lock = threading.Lock()
+
+    def login(self):
+        body = urllib.parse.urlencode({"username": E("QB_USER", ""), "password": E("QB_PASS", "")}).encode()
+        with self.op.open(urllib.request.Request(QB + "/api/v2/auth/login", data=body, headers={"Referer": QB}), timeout=TIMEOUT) as r:
+            if r.read().strip() not in (b"Ok.", b""): raise RuntimeError("qBittorrent login failed")
+        self.ok = True
+
+    def get(self, path):
+        with self.lock:
+            for attempt in (0, 1):
+                if not self.ok: self.login()
+                try:
+                    with self.op.open(QB + path, timeout=TIMEOUT) as r: return json.loads(r.read())
+                except urllib.error.HTTPError as e:
+                    if e.code == 403 and attempt == 0: self.ok = False; continue
+                    raise
+
+
+QBC = Qbit()
+
+
+def link_dir_of(save_path):
+    """The linkDir a save path sits in, or None."""
+    sp = (save_path or "").rstrip("/")
+    return next((d for d in LINK_DIRS if sp == d or sp.startswith(d + "/")), None)
+
+
+def is_xseed(t):
+    return (bool(XS_TAGS & {x.strip() for x in (t.get("tags") or "").split(",")})
+            or bool(XS_CAT and (t.get("category") or "").startswith(XS_CAT))
+            or link_dir_of(t.get("save_path")) is not None)
+
+
+# ---------------------------------------------------------------- own snapshots
+def state():
+    os.makedirs(STATE_DIR, exist_ok=True)
+    c = sqlite3.connect(STATE, timeout=10)
+    c.executescript("""
+      CREATE TABLE IF NOT EXISTS snaps(hash TEXT, ts REAL, uploaded INTEGER);
+      CREATE INDEX IF NOT EXISTS snaps_hash ON snaps(hash, ts);
+      CREATE TABLE IF NOT EXISTS torrents(hash TEXT PRIMARY KEY, name TEXT, tracker TEXT, xseed INTEGER,
+                                          added REAL, size INTEGER, last_seen REAL);""")
+    return c
+
+
+def snapshot():
+    ts = time.time()
+    tl = QBC.get("/api/v2/torrents/info")
+    c = state()
+    try:
+        with c:
+            for t in tl:
+                c.execute("INSERT INTO snaps VALUES(?,?,?)", (t["hash"], ts, t.get("uploaded") or 0))
+                c.execute("INSERT INTO torrents VALUES(?,?,?,?,?,?,?) ON CONFLICT(hash) DO UPDATE SET name=excluded.name,"
+                          " tracker=CASE WHEN excluded.tracker!='' THEN excluded.tracker ELSE torrents.tracker END,"
+                          " xseed=excluded.xseed, size=excluded.size, last_seen=excluded.last_seen",
+                          (t["hash"], t.get("name"), tracker_of(t.get("tracker")), int(is_xseed(t)), t.get("added_on"), t.get("size"), ts))
+    finally: c.close()
+
+
+def snapshotter():
+    time.sleep(5)
+    while True:
+        try: snapshot()
+        except Exception as e: print("snapshot error:", type(e).__name__, e, flush=True)
+        time.sleep(SNAP_EVERY)
+
+
+# ---------------------------------------------------------------- history (deltas per torrent)
+def history_points():
+    """{hash: [(ts, uploaded), ...]} from our own snapshots."""
+    pts = {}
+    try:
+        c = state()
+        try:
+            for h, ts, up in c.execute("SELECT hash, ts, uploaded FROM snaps"): pts.setdefault(h, []).append((ts, up or 0))
+        finally: c.close()
+    except Exception as e:
+        print("history read error: %s" % e, flush=True)
+    for v in pts.values(): v.sort()
+    return pts
+
+
+def deltas(points):
+    """[(ts, bytes uploaded since previous point)]; a drop (torrent re-added) counts as 0."""
+    out = []
+    for (t0, u0), (t1, u1) in zip(points, points[1:]):
+        d = u1 - u0
+        if d > 0: out.append((t1, d))
+    return out
+
+
+def since(points, cutoff, current):
+    """Upload since `cutoff` using the last point at or before it (or the first point after it)."""
+    if not points: return None
+    base = None
+    for ts, up in points:
+        if ts <= cutoff: base = up
+        else: break
+    if base is None:
+        base = points[0][1]   # history starts after the cutoff: count from the first point
+    return max(0, current - base)
+
+
+# ---------------------------------------------------------------- cross-seed DB
+def crossseed_db():
+    c = ro(CS_DB)
+    try:
+        dec = c.execute("SELECT d.info_hash, d.decision, d.first_seen, d.last_seen, d.guid, s.name FROM decision d "
+                        "JOIN searchee s ON s.id = d.searchee_id").fetchall()
+        idx = c.execute("SELECT id, name, active, status, trackers FROM indexer").fetchall()
+        now_ms = time.time() * 1000
+        searches = {}
+        for iid, n7, n1, last, nall in c.execute(
+                "SELECT indexer_id, sum(last_searched >= ?), sum(last_searched >= ?), max(last_searched), count(*) FROM timestamp GROUP BY indexer_id",
+                (now_ms - 7 * 86400e3, now_ms - 86400e3)):
+            searches[iid] = (n7 or 0, n1 or 0, (last or 0) / 1000, nall or 0)
+        searchees = c.execute("SELECT count(*) FROM searchee").fetchone()[0]
+        jobs = c.execute("SELECT name, last_run FROM job_log").fetchall()
+    finally: c.close()
+    by_hash, by_tracker = {}, {}
+    for ih, decision, first, last, guid, sname in dec:
+        host = tracker_of(guid)
+        b = by_tracker.setdefault(host, {"tracker": pretty(host), "host": host, "matches": 0, "rejected": 0, "matches_30d": 0})
+        if decision in MATCH:
+            b["matches"] += 1
+            if first and first >= now_ms - 30 * 86400e3: b["matches_30d"] += 1
+            if ih: by_hash[ih.lower()] = {"decision": decision, "source": sname, "found": (first or 0) / 1000, "host": host}
+        else: b["rejected"] += 1
+    def host_of(name, trk):
+        try:
+            for t in json.loads(trk or "[]"):
+                h = tracker_of("http://" + t)
+                if h: return h
+        except ValueError: pass
+        low = (name or "").lower()
+        return next((h for h, p in PRETTY.items() if low.startswith(p.lower())), "")
+    indexers = []
+    for i, n, a, st, trk in idx:
+        if HIDE.search(n or ""): continue
+        s7, s1, last, sall = searches.get(i, (0, 0, 0, 0))
+        h = host_of(n, trk)
+        indexers.append({"name": n, "active": bool(a), "status": st or "", "searches_7d": s7, "searches_24h": s1,
+                         "last_search": last, "searches_all": sall, "host": h, "tracker": pretty(h)})
+    # hit rate per tracker: matches found there / searches sent to every indexer for that tracker
+    per_host = {}
+    for x in indexers: per_host[x["host"]] = per_host.get(x["host"], 0) + x["searches_all"]
+    for b in by_tracker.values(): b["searches"] = per_host.get(b["host"], 0)
+    return {"by_hash": by_hash, "by_tracker": sorted((b for b in by_tracker.values() if not HIDE.search(b["host"])), key=lambda b: -b["matches"]),
+            "indexers": sorted(indexers, key=lambda x: -x["last_search"]), "searchees": searchees,
+            "jobs": {n: (t or 0) / 1000 for n, t in jobs},
+            "decisions": {d: sum(1 for x in dec if x[1] == d) for d in sorted({x[1] for x in dec})}}
+
+
+# ---------------------------------------------------------------- cross-seed logs (activity, backfill)
+LOGS = os.path.join(os.path.dirname(CS_DB), "logs")
+ANSI = re.compile(r"\x1b\[[0-9;]*m")
+LINE = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d)(?:\.\d+)?\s+(\w+): (.*)$")
+FOUND = re.compile(r"Found (.+?) \[[0-9a-f]+\.*\] on (.+?) by (\w+)")
+URL = re.compile(r"https?://[^\s\"')]+")
+log_cache = {"t": 0, "v": None}
+
+
+def clean(msg):
+    """Strip URLs (they can carry passkeys or API keys) down to their hostname."""
+    return URL.sub(lambda m: "<" + (urllib.parse.urlparse(m.group(0)).hostname or "link") + ">", msg)
+
+
+def parse_log(path, since_ts=0):
+    import calendar
+    with open(path, errors="replace") as f:
+        for raw in f:
+            m = LINE.match(ANSI.sub("", raw.rstrip("\n")))
+            if not m: continue
+            ts = calendar.timegm(time.strptime(m.group(1), "%Y-%m-%d %H:%M:%S"))   # cross-seed logs in UTC
+            if ts >= since_ts: yield ts, m.group(2), m.group(3)
+
+
+def logs():
+    if log_cache["v"] is not None and time.time() - log_cache["t"] < 300: return log_cache["v"]
+    now = time.time(); cutoff = now - 14 * 86400
+    found, rss, injects, warns = [], {}, [], {}
+    names = sorted(os.listdir(LOGS)) if os.path.isdir(LOGS) else []
+    for n in names:
+        if not re.match(r"info\.\d{4}-\d\d-\d\d\.log$", n): continue
+        if n[5:15] < time.strftime("%Y-%m-%d", time.gmtime(cutoff)): continue
+        for ts, lvl, msg in parse_log(os.path.join(LOGS, n), cutoff):
+            m = FOUND.search(msg)
+            if m and HIDE.search(m.group(2)) is None:
+                found.append({"t": ts, "name": m.group(1), "indexer": m.group(2), "decision": m.group(3),
+                              "via": "rss" if "[rss]" in msg else "search"})
+            elif "RSS scan complete" in msg:
+                mm = re.search(r"checked (\d+) new candidates", msg)
+                d = time.strftime("%Y-%m-%d", time.gmtime(ts))
+                r = rss.setdefault(d, {"day": d, "scans": 0, "candidates": 0}); r["scans"] += 1; r["candidates"] += int(mm.group(1)) if mm else 0
+            elif msg.startswith("[inject] Injected"):
+                mm = re.search(r"Injected (\d+)/(\d+) torrents, (\d+) existed", msg)
+                if mm: injects.append({"t": ts, "injected": int(mm.group(1)), "of": int(mm.group(2)), "existed": int(mm.group(3))})
+            if lvl in ("warn", "error") and ts >= now - 7 * 86400:
+                key = re.sub(r"\d+", "N", clean(msg))[:110]
+                w = warns.setdefault(key, {"msg": clean(msg)[:220], "level": lvl, "n": 0, "last": 0}); w["n"] += 1; w["last"] = max(w["last"], ts)
+    # newest backfill run (one-off `cross-seed search` logs written by hand: *backfill*.log)
+    bf = None
+    runs = [n for n in names if "backfill" in n and n.endswith(".log")]
+    if runs:
+        n = max(runs, key=lambda x: os.path.getmtime(os.path.join(LOGS, x)))
+        path = os.path.join(LOGS, n); mtime = os.path.getmtime(path)
+        done = total = 0; start = last = None; hits, fails = [], 0
+        for ts, lvl, msg in parse_log(path):
+            start = start or ts; last = ts
+            mm = re.search(r"\((\d+)/(\d+)\) Searching", msg)
+            if mm: done, total = int(mm.group(1)), int(mm.group(2))
+            m = FOUND.search(msg)
+            if m: hits.append({"t": ts, "name": m.group(1), "indexer": m.group(2), "decision": m.group(3)})
+            if "Failed to reach" in msg: fails += 1
+        finished = done >= total > 0 and now - mtime > 300
+        running = not finished and now - mtime < 900
+        rate = (last - start) / max(1, done - 1) if done > 1 and last and start else None
+        label = re.sub(r"[-_]?backfill.*$", "", n).replace("-", " + ").strip() or n
+        bf = {"file": n, "label": label, "started": start, "last": last, "done": done, "total": total, "found": hits[-20:],
+              "matches": sum(1 for h in hits if h["decision"] in MATCH), "fails": fails, "running": running, "finished": finished,
+              "eta": (last + rate * (total - done)) if running and rate else None, "per_search": rate}
+    found.sort(key=lambda x: -x["t"])
+    v = {"found": found[:60], "rss": sorted(rss.values(), key=lambda r: r["day"]), "injects": injects[-200:],
+         "warnings": sorted(warns.values(), key=lambda w: -w["last"])[:12], "backfill": bf}
+    log_cache.update(t=time.time(), v=v)
+    return v
+
+
+def rules():
+    """Seeding rules per tracker host (seed days / ratio / size formula) from trackers.json."""
+    return RULES
+
+
+def rule_hours(rule, size):
+    if not rule: return None
+    if rule["formula"] == "avistaz":   # seed time grows with size: 72 h up to 1 GB, +2 h/GB to 50 GB, then 100*ln(GB) - 219.2
+        import math
+        gb = (size or 0) / 1e9
+        h = 72 if gb <= 1 else 72 + 2 * gb if gb < 50 else 100 * math.log(gb) - 219.2
+        return h + 24
+    return rule["days"] * 24 if rule["days"] else None
+
+
+SOURCE = [("Remux", r"remux"), ("Blu-ray", r"blu-?ray|bdrip|brrip"), ("WEB-DL", r"web-?dl|\bweb\b"), ("WEBRip", r"webrip"),
+          ("HDTV", r"hdtv"), ("DVD", r"dvd"), ("CAM / TS", r"\bcam\b|\bts\b|telesync|hdcam")]
+
+
+def release(name):
+    src = next((k for k, rx in SOURCE if re.search(rx, name or "", re.I)), "Other")
+    res = next((r for r in ("2160p", "1080p", "720p") if r in (name or "").lower()), "SD / other")
+    return src, res
+
+
+# ---------------------------------------------------------------- build the page data
+def build():
+    now = time.time()
+    errors = {}
+    try:
+        tl = QBC.get("/api/v2/torrents/info")
+        tr = QBC.get("/api/v2/transfer/info")
+    except Exception as e:
+        return {"generated": now, "errors": {"qbittorrent": "%s: %s" % (type(e).__name__, e)}, "control": CONTROL_ON, "auth": AUTH_MODE}
+    try: cs = crossseed_db()
+    except Exception as e:
+        cs = {"by_hash": {}, "by_tracker": [], "indexers": [], "searchees": 0, "jobs": {}, "decisions": {}}
+        errors["crossseed"] = "%s: %s" % (type(e).__name__, e)
+    pts = history_points()
+    rl = rules()
+    try: lg = logs()
+    except Exception as e:
+        lg = {"found": [], "rss": [], "injects": [], "warnings": [], "backfill": None}; errors["logs"] = "%s: %s" % (type(e).__name__, e)
+
+    # what we know about every hash, including torrents since removed from qBittorrent
+    meta = {}
+    try:
+        c = sqlite3.connect(STATE, timeout=10)
+        try:
+            for h, name, trk, xs in c.execute("SELECT hash, name, tracker, xseed FROM torrents"):
+                meta[h] = {"name": name, "tracker": trk, "xseed": bool(xs)}
+        finally: c.close()
+    except Exception as e: errors["state"] = str(e)
+    for t in tl:
+        meta[t["hash"]] = {"name": t.get("name"), "tracker": tracker_of(t.get("tracker")) or meta.get(t["hash"], {}).get("tracker", ""),
+                           "xseed": is_xseed(t)}
+    # a match decision can point at a torrent you already had (e.g. Radarr grabbed that exact release), so it only
+    # marks torrents this app has never seen in qBittorrent (removed before it started) as cross-seeds
+    for h, d in cs["by_hash"].items():
+        if h not in meta: meta[h] = {"name": None, "tracker": d["host"], "xseed": True}
+
+    torrents, trackers = [], {}
+    tot = {"xs": {"n": 0, "size": 0, "up": 0, "up24": 0, "up7": 0, "up30": 0, "speed": 0, "zero": 0, "active": 0},
+           "other": {"n": 0, "size": 0, "up": 0, "up24": 0, "up7": 0, "up30": 0, "speed": 0}}
+    for t in tl:
+        h = t["hash"]; xs = is_xseed(t); host = meta[h]["tracker"]
+        p = pts.get(h, [])
+        up = t.get("uploaded") or 0
+        added = t.get("added_on") or 0
+        # added inside the window: everything it ever uploaded counts; otherwise use the snapshot history
+        u24, u7, u14, u30 = (up if added >= now - d * 86400 else since(p, now - d * 86400, up) for d in (1, 7, 14, 30))
+        k = tot["xs" if xs else "other"]
+        k["n"] += 1; k["size"] += t.get("size") or 0; k["up"] += up; k["speed"] += t.get("upspeed") or 0
+        k["up24"] += u24 or 0; k["up7"] += u7 or 0; k["up30"] += u30 or 0
+        b = trackers.setdefault(host, {"tracker": pretty(host), "host": host, "xs_n": 0, "xs_size": 0, "xs_up": 0, "xs_up7": 0, "xs_up30": 0,
+                                       "xs_zero": 0, "xs_speed": 0, "own_n": 0, "own_up": 0, "own_up7": 0, "own_up30": 0})
+        if xs:
+            b["xs_n"] += 1; b["xs_size"] += t.get("size") or 0; b["xs_up"] += up; b["xs_up7"] += u7 or 0; b["xs_up30"] += u30 or 0
+            b["xs_speed"] += t.get("upspeed") or 0; b["xs_down"] = b.get("xs_down", 0) + (t.get("downloaded") or 0)
+            if up == 0: b["xs_zero"] += 1; k["zero"] += 1
+            if (t.get("upspeed") or 0) > 0: k["active"] += 1
+            d = cs["by_hash"].get(h, {})
+            sp = (t.get("save_path") or "").rstrip("/"); ld = link_dir_of(sp)
+            rule = rl.get(host); need_h = rule_hours(rule, t.get("size"))
+            seed_h = (t.get("seeding_time") or 0) / 3600
+            met = None if not rule else bool((need_h is not None and seed_h >= need_h) or (rule["ratio"] and (t.get("ratio") or 0) >= rule["ratio"]))
+            src, res = release(t.get("name"))
+            torrents.append({
+                "name": t.get("name"), "tracker": pretty(host), "host": host,
+                "indexer": sp[len(ld) + 1:].split("/", 1)[0] if ld and sp != ld else "",
+                "added": t.get("added_on"), "size": t.get("size"), "uploaded": up, "downloaded": t.get("downloaded") or 0, "up24": u24, "up7": u7, "up30": u30,
+                "speed": t.get("upspeed") or 0, "ratio": t.get("ratio"), "state": t.get("state"), "progress": t.get("progress"),
+                "seeds": t.get("num_complete"), "leechers": t.get("num_incomplete"), "last_activity": t.get("last_activity"),
+                "seeding_time": t.get("seeding_time"), "match": d.get("decision", ""), "source": d.get("source", ""),
+                "found": d.get("found"), "up14": u14, "rule_met": met, "rule_hours": need_h, "seed_hours": seed_h,
+                "rule_ratio": rule["ratio"] if rule else None, "bonus": bool(rule and rule["bonus"]), "source_type": src, "resolution": res,
+                "kind": "tv" if re.search(r"\bS\d{1,2}(E\d{1,3})?\b", t.get("name") or "", re.I) else "movie"})
+        else:
+            b["own_n"] += 1; b["own_up"] += up; b["own_up7"] += u7 or 0; b["own_up30"] += u30 or 0
+
+    # hourly upload buckets for the chart (browser groups them into local days): cross-seed per tracker vs the rest
+    hours = {}
+    oldest = None
+    for h, p in pts.items():
+        m = meta.get(h) or {"xseed": False, "tracker": ""}   # removed before this app saw it
+        key = pretty(m["tracker"]) if m["xseed"] else "_other"
+        for ts, d in deltas(p):
+            if ts < now - 120 * 86400: continue
+            hr = int(ts // 3600 * 3600)
+            hours.setdefault(hr, {}); hours[hr][key] = hours[hr].get(key, 0) + d
+        if p: oldest = min(oldest or p[0][0], p[0][0])
+
+    # breakdowns
+    def group(keyf):
+        g = {}
+        for x in torrents:
+            k = keyf(x); b = g.setdefault(k, {"key": k, "n": 0, "size": 0, "up": 0, "up7": 0})
+            b["n"] += 1; b["size"] += x["size"] or 0; b["up"] += x["uploaded"]; b["up7"] += x["up7"] or 0
+        return sorted(g.values(), key=lambda b: -b["up"])
+    match_names = {"MATCH": "Exact match", "MATCH_SIZE_ONLY": "Size match", "MATCH_PARTIAL": "Partial match", "": "Unknown"}
+    age = lambda x: ("Under 7 days" if now - (x["added"] or 0) < 7 * 86400 else "7–30 days" if now - (x["added"] or 0) < 30 * 86400 else "Over 30 days")
+    bucket = lambda x: ("Nothing yet" if not x["uploaded"] else "Under 1 GB" if x["uploaded"] < 1e9 else "1–10 GB" if x["uploaded"] < 10e9 else "10 GB+")
+    return {
+        "generated": now, "errors": errors, "history_since": oldest, "snap_every": SNAP_EVERY,
+        "control": CONTROL_ON, "auth": AUTH_MODE, "version": VERSION,
+        "qb": {"status": tr.get("connection_status"), "up": tr.get("up_info_speed", 0), "down": tr.get("dl_info_speed", 0)},
+        "totals": tot,
+        "trackers": sorted([b for b in trackers.values() if b["xs_n"] or b["own_n"]], key=lambda b: (-b["xs_up"], -b["xs_n"])),
+        "torrents": sorted(torrents, key=lambda x: -(x["added"] or 0)),
+        "hours": [[k, v] for k, v in sorted(hours.items())],
+        "by_match": [dict(b, key=match_names.get(b["key"], b["key"])) for b in group(lambda x: x["match"])],
+        "by_kind": [dict(b, key={"tv": "TV", "movie": "Movies"}[b["key"]]) for b in group(lambda x: x["kind"])],
+        "by_age": group(age), "by_upload": group(bucket),
+        "by_source": group(lambda x: x["source_type"]), "by_res": group(lambda x: x["resolution"]),
+        "floors": FLOORS, "rules": {h: {k: r[k] for k in ("days", "ratio", "formula", "bonus")} for h, r in rl.items()},
+        "activity": lg,
+        "search": {"indexers": cs["indexers"], "by_tracker": cs["by_tracker"], "searchees": cs["searchees"],
+                   "decisions": cs["decisions"], "jobs": cs["jobs"]},
+    }
+
+
+cache = {"t": 0, "v": None}
+clock = threading.Lock()
+
+
+def data():
+    with clock:
+        if cache["v"] is None or time.time() - cache["t"] > CACHE_FOR:
+            cache["v"] = json.dumps(demo.build() if DEMO else build()).encode(); cache["t"] = time.time()
+        return cache["v"]
+
+
+# ---------------------------------------------------------------- sign-in
+# Two ways to protect the page:
+#   DASH_PASSWORD (or DASH_PASSWORD_FILE): built-in login, a signed cookie, the whole page needs it.
+#   AUTH_HEADER + TRUSTED_PROXIES: a reverse proxy with forward auth (Authelia, Authentik, oauth2-proxy...)
+#     signs people in and passes the user name in AUTH_HEADER. Requests that don't come from a trusted proxy
+#     with that header are refused.
+def _secret_env(name):
+    if E(name + "_FILE"):
+        with open(E(name + "_FILE")) as f: return f.read().strip()
+    return E(name, "")
+
+
+PASSWORD = _secret_env("DASH_PASSWORD")
+AUTH_HEADER = E("AUTH_HEADER", "")
+TRUSTED = [x.strip() for x in E("TRUSTED_PROXIES", "").split(",") if x.strip()]
+AUTH_MODE = "password" if PASSWORD else "proxy" if AUTH_HEADER and TRUSTED else "none"
+SESSION_DAYS = int(E("SESSION_DAYS", "30"))
+COOKIE = "xsdash"
+CONTROL_ON = DEMO or (E("CONTROL", "off").lower() in ("on", "1", "true", "yes") and AUTH_MODE != "none")
+fails = {}
+
+
+def _key():
+    p = os.path.join(STATE_DIR, ".secret")
+    try:
+        with open(p, "rb") as f: return f.read()
+    except FileNotFoundError:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        k = os.urandom(32)
+        with open(p, "wb") as f: f.write(k)
+        os.chmod(p, 0o600)
+        return k
+
+
+def make_cookie():
+    exp = str(int(time.time() + SESSION_DAYS * 86400))
+    # the password's hash is part of the signature, so changing the password signs everyone out
+    sig = hmac.new(_key(), (exp + hashlib.sha256(PASSWORD.encode()).hexdigest()).encode(), "sha256").hexdigest()
+    return exp + "." + sig
+
+
+def cookie_ok(handler):
+    for part in (handler.headers.get("Cookie") or "").split(";"):
+        k, _, v = part.strip().partition("=")
+        if k == COOKIE and "." in v:
+            exp, sig = v.split(".", 1)
+            good = hmac.new(_key(), (exp + hashlib.sha256(PASSWORD.encode()).hexdigest()).encode(), "sha256").hexdigest()
+            return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, good)
+    return False
+
+
+def _trusted_ips():
+    ips = set()
+    for t in TRUSTED:
+        try:
+            if "/" in t: ips.add(ipaddress.ip_network(t, strict=False)); continue
+            ipaddress.ip_address(t); ips.add(ipaddress.ip_network(t + "/32" if ":" not in t else t + "/128"))
+        except ValueError:
+            try:
+                for a in {x[4][0] for x in socket.getaddrinfo(t, None)}: ips.add(ipaddress.ip_network(a + ("/32" if ":" not in a else "/128")))
+            except OSError: pass
+    return ips
+
+
+def who(handler):
+    """The signed-in user's name, '' if not signed in."""
+    if AUTH_MODE == "password": return "admin" if cookie_ok(handler) else ""
+    if AUTH_MODE == "proxy":
+        try: ip = ipaddress.ip_address(handler.client_address[0])
+        except ValueError: return ""
+        if not any(ip in n for n in _trusted_ips()): return ""
+        return (handler.headers.get(AUTH_HEADER) or "").strip()[:100]
+    return "demo" if DEMO else ""
+
+
+# ---------------------------------------------------------------- settings and tasks (via crossseed-ctl)
+CTL_DIR = os.path.join(STATE_DIR, "ctl")
+QUEUE_DIR = os.path.join(STATE_DIR, "queue")
+ORIGIN = E("PUBLIC_ORIGIN", "").rstrip("/")   # optional; otherwise the Origin header must match the Host header
+KINDS = {"settings", "job", "webhook", "backfill", "stop-backfill", "restart", "retry-remove"}
+lib_cache = {"t": 0, "v": []}
+last_post = {"t": 0}
+
+
+def library():
+    """Films and shows cross-seed knows from your library (its dataDirs), for the "search one title" picker."""
+    if time.time() - lib_cache["t"] < 600: return lib_cache["v"]
+    c = ro(CS_DB)
+    try: rows = c.execute("SELECT path, title FROM data ORDER BY title").fetchall()
+    finally: c.close()
+    seen, out = set(), []
+    for p, title in rows:
+        p = (p or "").rstrip("/")
+        if not p.startswith("/"): continue
+        d = next((d for d in DATA_DIRS if p.startswith(d + "/")), None)
+        top = d + "/" + p[len(d) + 1:].split("/", 1)[0] if d else p     # collapse Show/Season/... to the show folder
+        if top in seen: continue
+        seen.add(top)
+        tv = re.search(r"/(tv|shows?|series)(/|$)", top, re.I) or re.search(r"\bS\d{1,2}(E\d{1,3})?\b", top, re.I)
+        out.append({"path": top, "name": top.split("/")[-1], "kind": "tv" if tv else "movie"})
+    lib_cache.update(t=time.time(), v=out)
+    return out
+
+
+def ctl_status():
+    if DEMO: return json.dumps(demo.ctl()).encode()
+    if not CONTROL_ON: return json.dumps({"missing": True, "control": False}).encode()
+    try:
+        with open(os.path.join(CTL_DIR, "status.json")) as f: st = json.load(f)
+    except FileNotFoundError:
+        st = {"missing": True}
+    except Exception as e:
+        st = {"error": type(e).__name__}
+    st["helper_age"] = time.time() - st["updated"] if st.get("updated") else None
+    try: st["library"] = library()
+    except Exception as e: st["library"] = []; st["library_error"] = type(e).__name__
+    return json.dumps(st).encode()
+
+
+def queue_request(body, user):
+    if not isinstance(body, dict) or body.get("kind") not in KINDS: raise ValueError("unknown request")
+    if len(json.dumps(body)) > 20000: raise ValueError("request too big")
+    if time.time() - last_post["t"] < 2: raise ValueError("slow down a little")
+    last_post["t"] = time.time()
+    rid = "%d-%s" % (time.time() * 1000, os.urandom(3).hex())
+    body = dict(body, id=rid, user=user, at=time.time())
+    os.makedirs(QUEUE_DIR, exist_ok=True)
+    tmp = os.path.join(QUEUE_DIR, ".%s.tmp" % rid)
+    with open(tmp, "w") as f: json.dump(body, f)
+    os.chmod(tmp, 0o640)
+    os.replace(tmp, os.path.join(QUEUE_DIR, rid + ".json"))
+    return rid
+
+
+# ---------------------------------------------------------------- web
+TYPES = {".html": "text/html; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml", ".js": "text/javascript", ".css": "text/css"}
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+    def send(self, code, body, ctype, cache="no-store"):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", cache); self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "same-origin"); self.send_header("X-Frame-Options", "DENY")
+        self.end_headers(); self.wfile.write(body)
+
+    def do_GET(self):
+        path = urllib.parse.urlparse(self.path).path
+        try:
+            if path == "/healthz": return self.send(200, b"ok", "text/plain")
+            icon = {"/favicon.svg": "favicon.svg", "/favicon.ico": "favicon.png", "/favicon.png": "favicon.png",
+                    "/apple-touch-icon.png": "favicon.png", "/apple-touch-icon-precomposed.png": "favicon.png"}.get(path)
+            if icon: return self.static(icon)
+            if path == "/login": return self.static("login.html")
+            if path == "/logout":
+                self.send_response(303); self.send_header("Location", "login")
+                self.send_header("Set-Cookie", "%s=; Max-Age=0; Path=/; HttpOnly; SameSite=Strict" % COOKIE)
+                self.send_header("Content-Length", "0"); return self.end_headers()
+            if AUTH_MODE != "none" and not who(self):
+                if path.startswith("/api/"): return self.send(401, b'{"error":"sign in first"}', "application/json")
+                if AUTH_MODE == "password":
+                    self.send_response(303); self.send_header("Location", "login"); self.send_header("Content-Length", "0"); return self.end_headers()
+                return self.send(403, b"not signed in (check AUTH_HEADER and TRUSTED_PROXIES)", "text/plain")
+            if path == "/api/data": return self.send(200, data(), "application/json")
+            if path == "/api/ctl": return self.send(200, ctl_status(), "application/json")
+            name = {"/": "index.html", "/index.html": "index.html"}.get(path)
+            if not name: return self.send(404, b"not found", "text/plain")
+            return self.static(name)
+        except Exception as e:
+            print("request error:", path, type(e).__name__, e, flush=True)
+            self.send(500, json.dumps({"error": type(e).__name__}).encode(), "application/json")
+
+    def static(self, name):
+        try:
+            with open(os.path.join(STATIC, name), "rb") as f: body = f.read()
+            self.send(200, body, TYPES[os.path.splitext(name)[1]], "no-store" if name.endswith(".html") else "max-age=86400")
+        except FileNotFoundError:
+            self.send(404, b"not found", "text/plain")
+
+
+def _post(self):
+    path = urllib.parse.urlparse(self.path).path
+    j = lambda code, obj: self.send(code, json.dumps(obj).encode(), "application/json")
+    if path == "/login": return login(self)
+    if path != "/api/ctl": return j(404, {"error": "not found"})
+    # 1) signed in, 2) same-site browser request (CSRF): Origin must match, custom header, JSON body
+    user = who(self)
+    if not CONTROL_ON: return j(403, {"error": "settings and tasks are turned off (CONTROL=off)"})
+    if not user: return j(403, {"error": "sign in first"})
+    if not same_origin(self) or self.headers.get("X-Requested-With") != "crossseed-dash" or "application/json" not in (self.headers.get("Content-Type") or ""):
+        return j(403, {"error": "bad request origin"})
+    if DEMO: return j(202, {"id": demo.queue(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}"))})
+    try:
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 20000: return j(413, {"error": "too big"})
+        body = json.loads(self.rfile.read(n) or b"{}")
+        rid = queue_request(body, user)
+        print("queued", rid, body.get("kind"), "by", user, flush=True)
+        return j(202, {"id": rid})
+    except ValueError as e: return j(400, {"error": str(e)})
+    except Exception as e:
+        print("post error:", type(e).__name__, e, flush=True)
+        return j(500, {"error": type(e).__name__})
+
+
+def same_origin(handler):
+    origin = handler.headers.get("Origin")
+    if not origin: return True    # same-origin fetch without Origin (old browsers); the custom header still blocks forms
+    if ORIGIN: return origin.rstrip("/") == ORIGIN
+    return (urllib.parse.urlparse(origin).netloc or "").lower() == (handler.headers.get("X-Forwarded-Host") or handler.headers.get("Host") or "").split(",")[0].strip().lower()
+
+
+def login(handler):
+    j = lambda code, obj, extra=(): (handler.send_response(code), [handler.send_header(k, v) for k, v in extra],
+                                     handler.send_header("Content-Type", "application/json"), handler.send_header("Content-Length", str(len(json.dumps(obj)))),
+                                     handler.end_headers(), handler.wfile.write(json.dumps(obj).encode()))
+    if AUTH_MODE != "password": return j(404, {"error": "the built-in login is off"})
+    if not same_origin(handler): return j(403, {"error": "bad request origin"})
+    ip = handler.client_address[0]
+    f = fails.get(ip, [0, 0])
+    if f[0] >= 5 and time.time() - f[1] < 300: return j(429, {"error": "too many tries, wait 5 minutes"})
+    try:
+        n = int(handler.headers.get("Content-Length") or 0)
+        body = json.loads(handler.rfile.read(min(n, 2000)) or b"{}")
+    except ValueError: return j(400, {"error": "bad request"})
+    if hmac.compare_digest(hashlib.sha256(str(body.get("password", "")).encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
+        fails.pop(ip, None)
+        secure = "; Secure" if (handler.headers.get("X-Forwarded-Proto") == "https" or E("COOKIE_SECURE") == "1") else ""
+        return j(200, {"ok": True}, [("Set-Cookie", "%s=%s; Max-Age=%d; Path=/; HttpOnly; SameSite=Strict%s" % (COOKIE, make_cookie(), SESSION_DAYS * 86400, secure))])
+    fails[ip] = [f[0] + 1 if time.time() - f[1] < 300 else 1, time.time()]
+    time.sleep(1)
+    return j(401, {"error": "wrong password"})
+
+
+H.do_POST = _post
+
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+
+
+if DEMO:
+    import demo
+
+
+if __name__ == "__main__":
+    if not DEMO: threading.Thread(target=snapshotter, daemon=True).start()
+    print("crossseed-dash %s listening on %d%s" % (VERSION, PORT, " (DEMO data)" if DEMO else ""), flush=True)
+    print("sign-in: %s; settings and tasks: %s" % ({"password": "built-in password", "proxy": "header %s from %s" % (AUTH_HEADER, ", ".join(TRUSTED)),
+                                                    "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
+    if AUTH_MODE == "none" and not DEMO:
+        print("WARNING: no sign-in is configured. Anyone who can reach port %d sees your torrent list. Set DASH_PASSWORD, "
+              "or AUTH_HEADER + TRUSTED_PROXIES behind a proxy with forward auth." % PORT, flush=True)
+        if E("CONTROL", "off").lower() in ("on", "1", "true", "yes"):
+            print("WARNING: CONTROL=on was ignored because no sign-in is configured.", flush=True)
+    Server(("0.0.0.0", PORT), H).serve_forever()

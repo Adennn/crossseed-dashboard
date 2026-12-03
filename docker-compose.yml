@@ -1,0 +1,51 @@
+# Cross-seed dashboard. Copy .env.example to .env and fill it in, then:
+#   docker compose up -d --build                       # read-only dashboard
+#   docker compose --profile control up -d --build     # plus settings and tasks (see README: it needs the Docker socket)
+#
+# Change the paths on the left of each volume to match your cross-seed setup.
+
+services:
+  crossseed-dash:
+    build: .
+    image: crossseed-dashboard:local
+    container_name: crossseed-dash
+    restart: unless-stopped
+    # Not cross-seed's uid on purpose: the dashboard reads the world-readable cross-seed.db and logs,
+    # but can't read config.js (cross-seed keeps it mode 600) where your API keys live.
+    user: "1001:1001"
+    env_file: .env
+    ports:
+      - "8095:8095"            # or drop this and put it behind your reverse proxy on the same network
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - dash-state:/state                              # its own upload snapshots, sign-in secret, request queue
+      - /path/to/cross-seed/config:/cross-seed:ro      # the folder with cross-seed.db and logs/
+      - ./trackers.json:/config/trackers.json:ro       # optional: names, seeding rules, ratio floors (see trackers.example.json)
+    # networks: [your-arr-network]                     # so it can reach qBittorrent by name
+
+  # Optional: applies settings and runs tasks queued from the Settings and Tasks tabs.
+  # It needs the Docker socket (to exec into, restart and read logs of the cross-seed container),
+  # which is root-equivalent on the host. Only enable it if you're comfortable with that. See README.
+  crossseed-ctl:
+    profiles: ["control"]
+    build: .
+    image: crossseed-dashboard:local
+    container_name: crossseed-ctl
+    restart: unless-stopped
+    user: "0:0"
+    command: ["python3", "-u", "/app/crossseed-ctl.py", "--loop"]
+    env_file: .env
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - dash-state:/state
+      - /path/to/cross-seed/config:/cross-seed          # read-write: it rewrites config.js (with a backup)
+      - /var/run/docker.sock:/var/run/docker.sock
+    # networks: [your-arr-network]                     # so it can reach cross-seed and Prowlarr by name
+
+volumes:
+  dash-state:

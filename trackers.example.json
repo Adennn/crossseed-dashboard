@@ -1,0 +1,31 @@
+{
+  "_comment": "Optional. Copy to trackers.json and mount it at /config/trackers.json. Keys are the tracker's domain (last two labels of the announce host). Everything is optional: name, aliases, seed_days, ratio, formula, bonus_points, ratio_floor, notes.",
+  "trackers": {
+    "alphabits.example": {
+      "name": "AlphaBits",
+      "aliases": ["alphabits-announce.example"],
+      "seed_days": 6,
+      "ratio": 1.0,
+      "bonus_points": true,
+      "notes": "Hit and run after 5 days or ratio 1.0; seed time includes a 1 day margin."
+    },
+    "bluemoon.example": {
+      "name": "BlueMoon",
+      "seed_days": 11,
+      "ratio": 1.05
+    },
+    "cinevault.example": {
+      "name": "CineVault",
+      "seed_days": 4,
+      "ratio_floor": 0.5,
+      "notes": "Downloads lock if the account ratio drops under 0.5."
+    },
+    "retroreel.example": {
+      "name": "RetroReel",
+      "formula": "avistaz",
+      "ratio": 0.95,
+      "ratio_floor": 0.7,
+      "notes": "Seed time grows with size (AvistaZ-style formula)."
+    }
+  }
+}

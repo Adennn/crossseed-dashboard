@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign in · Cross-seed dashboard</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="apple-touch-icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:#8f7ec2;font:15px/1.5 'Fredoka',system-ui,sans-serif;color:#4a4466;padding:16px}
+.card{background:#fff;border-radius:18px;padding:30px 28px;width:100%;max-width:360px;box-shadow:0 10px 30px rgba(40,20,80,.25);text-align:center}
+h1{font-size:22px;font-weight:600;margin:12px 0 4px;color:#4a4466}
+p{margin:0 0 18px;color:#6b6585}
+input{width:100%;font:inherit;padding:11px 13px;border:1.5px solid #d9d0ea;border-radius:11px;color:#4a4466}
+input:focus{outline:none;border-color:#7d6cb0;box-shadow:0 0 0 3px rgba(125,108,176,.25)}
+button{width:100%;margin-top:12px;font:inherit;font-weight:600;padding:11px;border:0;border-radius:11px;background:#5b4a9a;color:#fff;cursor:pointer}
+button:disabled{opacity:.6}
+.err{color:#b0233c;min-height:22px;margin-top:10px;font-size:14px}
+</style>
+</head>
+<body>
+<form class="card" id="f">
+  <svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#7d6cb0"/><path d="M14 24h29l-7-7M50 40H21l7 7" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+  <h1>Cross-seed dashboard</h1>
+  <p>Sign in to continue</p>
+  <label for="pw" style="position:absolute;left:-9999px">Password</label>
+  <input type="password" id="pw" autocomplete="current-password" placeholder="Password" required autofocus>
+  <button id="go">Sign in</button>
+  <div class="err" id="err" role="alert"></div>
+</form>
+<script>
+document.getElementById('f').onsubmit = async e => {
+  e.preventDefault();
+  const b = document.getElementById('go'), err = document.getElementById('err');
+  b.disabled = true; err.textContent = '';
+  try {
+    const r = await fetch('login', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({password: document.getElementById('pw').value})});
+    const j = await r.json().catch(() => ({}));
+    if (r.ok) { location.href = './'; return; }
+    err.textContent = j.error || ('HTTP ' + r.status);
+  } catch (x) { err.textContent = x.message; }
+  b.disabled = false;
+};
+</script>
+</body>
+</html>

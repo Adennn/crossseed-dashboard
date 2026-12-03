@@ -1,0 +1,996 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cross-seed</title>
+<link rel="icon" type="image/svg+xml" href="favicon.svg"><link rel="apple-touch-icon" href="favicon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --page:#8f7ec2;--on:#fff;--on-muted:#f4f1fc;--pink:#f7a9c2;--pink-deep:#bd4e79;--violet:#5b4a9a;
+  --sheet:#fff;--ink:#4a4466;--ink-muted:#6b6585;--sline:#efd9e1;--track:#f1ebf6;
+  --ok:#1f7a45;--warn:#8a5a00;--bad:#b0233c}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--on);font:15px/1.5 'Fredoka',system-ui,sans-serif;-webkit-text-size-adjust:100%;text-size-adjust:100%}
+.wrap{max-width:1140px;margin:0 auto;padding:22px 16px 40px}
+.head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.head img{height:46px}
+h1{margin:0;font-weight:600;font-size:26px}h1 span{font-weight:400;font-size:16px;color:var(--on-muted)}
+.state{margin-left:auto;display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:7px;background:var(--sheet);color:var(--ink);border-radius:16px;padding:5px 14px;font-weight:600;font-size:14.5px}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--ok);flex:none}
+.pill.warn .dot{background:#d4900a}.pill.bad .dot{background:var(--bad)}
+.dot.live{animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.35}}
+@media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+.tabs{display:flex;gap:2px;margin-top:16px;border-bottom:1px solid rgba(255,255,255,.25);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tabs button{background:none;border:0;padding:9px 14px;font:inherit;color:var(--on-muted);cursor:pointer;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button.on{color:var(--on);border-color:var(--pink);font-weight:600}
+.tabs button:focus-visible{outline:2px solid var(--pink);outline-offset:-2px}
+.tabs .count{display:inline-block;background:rgba(255,255,255,.22);border-radius:10px;padding:0 7px;font-size:12.5px;margin-left:5px}
+.tab{display:none}.tab.on{display:block}
+.grid{display:grid;gap:14px;margin-top:14px}
+.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}.g2{grid-template-columns:1fr 1fr;align-items:start}
+.card{background:var(--sheet);color:var(--ink);border-radius:18px;padding:16px 18px;min-width:0}
+.lab{font-size:14px;color:var(--ink-muted)}
+.big{font-size:30px;font-weight:600;line-height:1.15;font-variant-numeric:tabular-nums}
+.big small{font-size:15px;font-weight:500;color:var(--ink-muted)}
+.big.sm{font-size:22px;line-height:1.25}
+.sub{font-size:13.5px;color:var(--ink-muted);font-variant-numeric:tabular-nums;min-height:20px}
+h2{font-size:16px;font-weight:600;margin:0;color:var(--ink)}
+.hhead{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+.note{font-size:13.5px;color:var(--ink-muted);margin:2px 0 8px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chip{border:1.5px solid #e6dcef;background:#fff;color:var(--ink);border-radius:14px;padding:4px 12px;font:inherit;font-size:14px;cursor:pointer}
+.chip:hover{border-color:var(--pink)}
+.chip.on{background:var(--pink-deep);border-color:var(--pink-deep);color:#fff;font-weight:600}
+.chip:focus-visible{outline:3px solid rgba(189,78,121,.4);outline-offset:1px}
+.chip .n{opacity:.75;font-weight:400;margin-left:3px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th{font-size:13px;font-weight:500;color:var(--ink-muted);text-align:right;padding:4px 0 6px 12px;white-space:nowrap}
+th:first-child{text-align:left;padding-left:0}
+td{padding:7px 0 7px 12px;border-top:1px solid var(--sline);font-size:14.5px;text-align:right;white-space:nowrap;vertical-align:top}
+td:first-child{text-align:left;padding-left:0;white-space:normal}
+td .sub{display:block;font-size:12.5px;min-height:0}
+td.nm{overflow-wrap:anywhere;font-weight:500}
+td.nm .sub{font-weight:400}
+td.muted,.muted{color:var(--ink-muted)}
+.bar{height:8px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:5px}
+.bar i{display:block;height:100%;border-radius:4px;background:var(--pink-deep)}
+.bar.thick{height:14px;border-radius:7px}.bar.thick i{border-radius:7px}
+.tag{display:inline-block;padding:1px 8px;border-radius:12px;font-size:12px;font-weight:600;background:#f4eef8;color:var(--ink);white-space:nowrap}
+.tag.ok{background:#e3f3e9;color:#1d5a35}.tag.warn{background:#fff1d6;color:#7a4f00}.tag.bad{background:#fde4e8;color:#8f1c30}.tag.pink{background:#fbe3ec;color:#8f2f58}
+.sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:0}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--ink-muted);margin-top:8px}
+.chart{position:relative;height:210px;margin-top:6px}
+.chart svg{display:block;width:100%;height:210px;overflow:visible}
+.ax{font-size:11.5px;fill:var(--ink-muted);font-family:inherit}
+.gl{stroke:var(--sline);stroke-width:1}
+rect.hit{fill:transparent}
+rect.hit:hover{fill:rgba(143,126,194,.10)}
+.tip{position:absolute;top:0;pointer-events:none;background:var(--ink);color:#fff;border-radius:10px;padding:7px 11px;font-size:13px;line-height:1.45;white-space:nowrap;transform:translate(-50%,-102%);display:none;z-index:2}
+.tip.l{transform:translate(0,-102%)}.tip.r{transform:translate(-100%,-102%)}
+.blist{list-style:none;margin:4px 0 0;padding:0}
+.blist li{padding:6px 0;border-top:1px solid var(--sline);font-size:14.5px}
+.blist li:first-child{border-top:0}
+.blist .row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.blist .row > span:first-child{min-width:0;overflow-wrap:anywhere}
+.blist .sub{display:block;font-size:12.5px;min-height:0}
+.blist .row > span:last-child{color:var(--ink-muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.empty{color:var(--ink-muted);font-size:14px;padding:6px 0}
+.alert{background:var(--sheet);color:var(--ink);border-radius:14px;padding:10px 16px;margin-top:10px;border-left:6px solid #d4900a;font-size:14.5px}
+.alert.bad{border-left-color:var(--bad)}.alert.info{border-left-color:#7d6cb0}
+.alert b{font-weight:600}
+.alert{overflow-wrap:anywhere}
+.err{background:#fff3f5;color:var(--bad);border-radius:14px;padding:10px 16px;margin-top:14px;border-left:6px solid var(--bad)}
+.foot{margin-top:22px;font-size:14px;color:var(--on-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+.foot a{color:inherit}
+.more{margin-top:10px;text-align:center}
+.feed{list-style:none;margin:0;padding:0}
+.feed li{display:grid;grid-template-columns:76px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--sline);font-size:14px}
+.feed li:first-child{border-top:0}
+.feed .when{color:var(--ink-muted);font-size:13px;font-variant-numeric:tabular-nums}
+.feed .what{overflow-wrap:anywhere}
+.feed .what .sub{display:block;font-size:12.5px;min-height:0}
+.heat{display:grid;grid-template-columns:34px repeat(24,minmax(0,1fr));gap:3px;margin-top:8px;font-size:11.5px;color:var(--ink-muted)}
+.heat i{display:block;aspect-ratio:1;border-radius:3px;background:var(--track)}
+.heat span{align-self:center}
+.heat .hr{text-align:left;white-space:nowrap;overflow:visible;width:0}
+.pbar{display:flex;align-items:center;gap:10px;margin:10px 0 4px}
+.pbar .bar{flex:1;margin:0}
+.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;font-size:14px;margin-top:8px}
+.kv dt{color:var(--ink-muted)}.kv dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+a{color:var(--pink-deep)}
+@media (max-width:860px){.g4{grid-template-columns:1fr 1fr}.g3{grid-template-columns:1fr}.hide-m{display:none}}
+@media (max-width:640px){
+  .g4,.g2,.g3{grid-template-columns:1fr}.head img{height:38px}h1{font-size:22px}.state{margin-left:0}.big{font-size:26px}
+  table.cards thead{display:none}
+  table.cards tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:2px 10px;border-top:1px solid var(--sline);padding:9px 0}
+  table.cards tr:first-child{border-top:0}
+  table.cards td{border:0;padding:0;text-align:left;white-space:normal}
+  table.cards td:first-child{grid-column:1/-1;margin-bottom:3px}
+  table.cards td[data-l]::before{content:attr(data-l);display:block;font-size:12px;color:var(--ink-muted)}
+  table.cards td.hide-m{display:none}
+  .heat{grid-template-columns:30px repeat(24,minmax(0,1fr));gap:2px}
+  .heat .hr{visibility:hidden}.heat .hr.k{visibility:visible}
+}
+
+/* ---- settings and tasks */
+.banner{border-radius:14px;padding:10px 16px;margin-top:14px;font-size:14.5px;background:var(--sheet);color:var(--ink);border-left:6px solid #7d6cb0}
+.banner.warn{border-left-color:#d4900a}.banner.bad{border-left-color:var(--bad)}.banner.ok{border-left-color:var(--ok)}
+.field{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,300px);gap:6px 24px;padding:12px 0;border-top:1px solid var(--sline);align-items:start}
+.field:first-of-type{border-top:0}
+.field.wide{grid-template-columns:1fr}
+.field .fl{font-weight:600;font-size:14.5px}
+.field .fd{font-size:13.5px;color:var(--ink-muted);margin-top:2px}
+.field .fd code{font-size:12.5px}
+.field .fh{font-size:12.5px;color:var(--ink-muted);margin-top:5px;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.field.dirty{background:linear-gradient(90deg,#fbe3ec 0,#fbe3ec 4px,transparent 4px);padding-left:12px}
+.field .err{background:none;border:0;padding:0;margin:4px 0 0;font-size:13px;color:var(--bad)}
+input[type=text],input[type=number],select,textarea{font:inherit;font-size:14.5px;color:var(--ink);background:#fff;border:1.5px solid #e6dcef;border-radius:10px;padding:6px 10px;width:100%}
+textarea{min-height:76px;resize:vertical;font-family:ui-monospace,Menlo,monospace;font-size:13px}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--pink-deep);box-shadow:0 0 0 3px rgba(189,78,121,.18)}
+input.bad,textarea.bad{border-color:var(--bad)}
+.toggle{position:relative;display:inline-flex;align-items:center;gap:10px;cursor:pointer;font-size:14px}
+.toggle input{position:absolute;opacity:0;width:1px;height:1px}
+.toggle .tr{width:42px;height:24px;border-radius:12px;background:#d9d1e6;position:relative;transition:background .15s;flex:none}
+.toggle .tr::after{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;background:#fff;transition:left .15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.toggle input:checked + .tr{background:var(--pink-deep)}
+.toggle input:checked + .tr::after{left:21px}
+.toggle input:focus-visible + .tr{outline:3px solid rgba(189,78,121,.4);outline-offset:2px}
+.link{background:none;border:0;padding:0;font:inherit;font-size:12.5px;color:var(--pink-deep);cursor:pointer;text-decoration:underline}
+.btn{border:0;border-radius:12px;padding:8px 16px;font:inherit;font-weight:600;font-size:14.5px;cursor:pointer;background:var(--pink-deep);color:#fff}
+.btn.sec{background:#f4eef8;color:var(--ink)}.btn.danger{background:var(--bad)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn:focus-visible{outline:3px solid rgba(189,78,121,.4);outline-offset:2px}
+.savebar{position:sticky;bottom:12px;z-index:5;margin-top:14px;background:var(--ink);color:#fff;border-radius:16px;padding:10px 16px;display:none;align-items:center;gap:12px;flex-wrap:wrap;box-shadow:0 6px 20px rgba(40,30,70,.3)}
+.savebar.on{display:flex}.savebar .sp{flex:1}
+.ixgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:8px;margin-top:6px}
+.ix{display:flex;gap:10px;align-items:flex-start;border:1.5px solid #e6dcef;border-radius:12px;padding:8px 10px;cursor:pointer;font-size:14px}
+.ix:has(input:checked){border-color:var(--pink-deep);background:#fdf3f7}
+.ix input{margin-top:3px;accent-color:var(--pink-deep)}
+.ix .sub{display:block;font-size:12.5px;min-height:0}
+.task{display:flex;flex-direction:column;gap:8px}
+.task p{margin:0;font-size:13.5px;color:var(--ink-muted)}
+.task .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto}
+.opts{display:flex;flex-direction:column;gap:6px;font-size:14px}
+.opts label{display:block;padding-left:24px;text-indent:-24px}
+.opts input{accent-color:var(--pink-deep);margin:0 8px 0 0;vertical-align:-2px}
+dialog{border:0;border-radius:18px;padding:20px 22px;max-width:min(560px,92vw);color:var(--ink);font:15px/1.5 'Fredoka',system-ui,sans-serif;box-shadow:0 12px 40px rgba(40,30,70,.35)}
+dialog::backdrop{background:rgba(60,45,100,.45)}
+dialog h2{margin-bottom:8px}
+dialog .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.diff{list-style:none;margin:8px 0 0;padding:0;font-size:14px}
+.diff li{padding:6px 0;border-top:1px solid var(--sline);overflow-wrap:anywhere}
+.diff li:first-child{border-top:0}
+.diff del{color:var(--bad);text-decoration:line-through;opacity:.8}.diff ins{color:var(--ok);text-decoration:none;font-weight:600}
+.hist li{grid-template-columns:96px 1fr}
+@media (max-width:640px){.field{grid-template-columns:1fr}.ixgrid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="head">
+    <svg class="logo" viewBox="0 0 64 64" width="44" height="44" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#7d6cb0"/><path d="M14 24h29l-7-7M50 40H21l7 7" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <h1>Cross-seed <span>· what the extra torrents earn</span></h1>
+    <div class="state">
+      <span class="pill" id="qbPill"><span class="dot"></span><span id="qbTxt">qBittorrent…</span></span>
+      <span class="pill" id="csPill" title="cross-seed's last RSS check"><span class="dot"></span><span id="csTxt">cross-seed…</span></span>
+    </div>
+  </div>
+  <div id="errs"></div>
+
+  <nav class="tabs" id="tabs">
+    <button data-t="overview">Overview</button><button data-t="torrents">Torrents <span class="count" id="cntT"></span></button><button data-t="trackers">Trackers</button><button data-t="insights">Insights</button><button data-t="activity">Activity <span class="count" id="cntA"></span></button><button data-t="tasks">Tasks <span class="count" id="cntQ" style="display:none"></span></button><button data-t="settings">Settings</button>
+  </nav>
+
+  <!-- ============================== Overview -->
+  <section class="tab" id="tab-overview">
+    <div id="alerts"></div>
+    <div class="grid g4">
+      <div class="card"><div class="lab">Cross-seeded torrents</div><div class="big" id="tN">–</div><div class="sub" id="tNSub">&nbsp;</div></div>
+      <div class="card"><div class="lab">Uploaded by cross-seeds</div><div class="big" id="tUp">–</div><div class="sub" id="tUpSub">&nbsp;</div></div>
+      <div class="card"><div class="lab">Last 7 days</div><div class="big" id="t7">–</div><div class="sub" id="t7Sub">&nbsp;</div></div>
+      <div class="card"><div class="lab">Right now</div><div class="big" id="tNow">–</div><div class="sub" id="tNowSub">&nbsp;</div></div>
+    </div>
+
+    <div class="grid" id="bfWrap"></div>
+
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>Cross-seed upload</h2>
+        <div class="chips"><span class="chips" id="modeChips"><button class="chip on" data-m="day">By day</button><button class="chip" data-m="cum">Running total</button></span>
+        <span class="chips" id="rangeChips"><button class="chip" data-r="7">7 days</button><button class="chip on" data-r="30">30 days</button><button class="chip" data-r="0">All</button></span></div></div>
+      <div class="chart" id="chart"><svg id="chartSvg"></svg><div class="tip" id="tip"></div></div>
+      <div class="legend" id="legend"></div>
+      <div class="note" id="chartNote"></div>
+    </div></div>
+
+    <div class="grid g2">
+      <div class="card"><div class="hhead"><h2>Uploading now</h2><span class="tag" id="nowTag"></span></div><ul class="blist" id="nowList"></ul></div>
+      <div class="card"><div class="hhead"><h2>Top earners</h2><span class="muted" style="font-size:13.5px">all time</span></div><ul class="blist" id="topList"></ul></div>
+    </div>
+
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>Latest finds</h2><button class="chip" data-go="activity">All activity</button></div>
+      <ul class="feed" id="feedShort"></ul>
+    </div></div>
+  </section>
+
+  <!-- ============================== Torrents -->
+  <section class="tab" id="tab-torrents">
+    <div class="grid g3">
+      <div class="card"><div class="lab">Seeding rule met</div><div class="big sm" id="rMet">–</div><div class="sub" id="rMetSub"></div><div class="bar thick"><i id="rMetBar" style="width:0;background:var(--ok)"></i></div></div>
+      <div class="card"><div class="lab">Quiet for 14 days</div><div class="big sm" id="quiet">–</div><div class="sub" id="quietSub"></div></div>
+      <div class="card"><div class="lab">Downloaded to complete them</div><div class="big sm" id="dl">–</div><div class="sub" id="dlSub"></div></div>
+    </div>
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>Cross-seeded torrents</h2>
+        <div class="chips" id="sortChips"><button class="chip on" data-s="added">Newest</button><button class="chip" data-s="uploaded">Most uploaded</button><button class="chip" data-s="up7">Last 7 days</button><button class="chip" data-s="speed">Speed now</button><button class="chip" data-s="size">Biggest</button></div></div>
+      <div class="chips" id="filterChips" style="margin-bottom:4px"></div>
+      <div class="chips" id="trackerChips" style="margin-bottom:6px"></div>
+      <table class="cards" id="tor"><thead><tr><th>Torrent</th><th>Added</th><th>Size</th><th>Uploaded</th><th>Last 7 days</th><th>Now</th><th>Seeding rule</th></tr></thead><tbody></tbody></table>
+      <div class="more" id="moreWrap"></div>
+      <div class="note" style="margin-top:10px">Cross-seeds are hardlinks to files you already have, so removing one never frees disk space. "Seeding rule" uses the rule you set for that tracker in trackers.json (seed time or ratio).</div>
+    </div></div>
+  </section>
+
+  <!-- ============================== Trackers -->
+  <section class="tab" id="tab-trackers">
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>By tracker</h2></div>
+      <div class="note">"Share of upload" is how much of your last 30 days' upload on that tracker came from cross-seeds.</div>
+      <table class="cards" id="trk"><thead><tr><th>Tracker</th><th>Cross-seeds</th><th>Uploaded</th><th>Last 7 days</th><th>Last 30 days</th><th class="hide-m">Rule met</th><th>Share of upload</th></tr></thead><tbody></tbody></table>
+    </div></div>
+    <div class="grid" id="floorsCard"><div class="card">
+      <h2>Ratio help</h2>
+      <div class="note">These trackers lock downloads if your account ratio drops too low. Cross-seeds are nearly pure upload, so this is what they've added to keep you safe there.</div>
+      <div class="grid g3" id="floors" style="margin-top:4px"></div>
+    </div></div>
+    <div class="grid"><div class="card">
+      <h2>Where matches come from</h2><div class="note">Every release cross-seed has found, and how often a search turns into a match</div>
+      <table class="cards" id="dec"><thead><tr><th>Tracker</th><th>Matched</th><th>Last 30 days</th><th>Rejected</th><th>Searches</th><th>Hit rate</th></tr></thead><tbody></tbody></table>
+    </div></div>
+  </section>
+
+  <!-- ============================== Insights -->
+  <section class="tab" id="tab-insights">
+    <div class="grid g2">
+      <div class="card"><h2>What earns the most</h2><div class="note">Upload per GB seeded, by release type</div><ul class="blist" id="bSource"></ul></div>
+      <div class="card"><h2>Match type</h2><div class="note">How cross-seed matched your file · upload all time</div><ul class="blist" id="bMatch"></ul></div>
+    </div>
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>When they upload</h2><span class="muted" style="font-size:13.5px">last 30 days, your local time</span></div>
+      <div class="heat" id="heat"></div>
+      <div class="note" id="heatNote" style="margin-top:8px"></div>
+    </div></div>
+    <div class="grid g3">
+      <div class="card"><h2>Movies or TV</h2><div class="note">Uploaded all time</div><ul class="blist" id="bKind"></ul></div>
+      <div class="card"><h2>Age</h2><div class="note">Since it was added</div><ul class="blist" id="bAge"></ul></div>
+      <div class="card"><h2>Uploaded so far</h2><div class="note">Torrents in each band</div><ul class="blist" id="bUp"></ul></div>
+    </div>
+    <div class="grid"><div class="card">
+      <div class="hhead"><h2>Upload by week</h2></div>
+      <div class="chart" id="wchart" style="height:170px"><svg id="wSvg" style="height:170px"></svg><div class="tip" id="wtip"></div></div>
+    </div></div>
+  </section>
+
+  <!-- ============================== Activity -->
+  <section class="tab" id="tab-activity">
+    <div class="grid" id="bfWrap2"></div>
+    <div class="grid g2">
+      <div class="card"><h2>Finds</h2><div class="note">Matches cross-seed logged in the last 14 days</div><ul class="feed" id="feed"></ul><div class="more" id="feedMore"></div></div>
+      <div>
+        <div class="card"><h2>RSS checks</h2><div class="note" id="rssNote"></div><div class="chart" style="height:120px"><svg id="rssSvg" style="height:120px"></svg><div class="tip" id="rtip"></div></div></div>
+        <div class="card" style="margin-top:14px"><h2>Warnings</h2><div class="note">From cross-seed's log, last 7 days</div><ul class="blist" id="warns"></ul></div>
+      </div>
+    </div>
+    <div class="grid"><div class="card">
+      <h2>Searching</h2><div class="note" id="searchNote"></div>
+      <table class="cards" id="idx"><thead><tr><th>Indexer</th><th>Status</th><th>24 h</th><th>7 days</th><th>All time</th><th>Last search</th></tr></thead><tbody></tbody></table>
+    </div></div>
+  </section>
+
+
+  <!-- ============================== Tasks -->
+  <section class="tab" id="tab-tasks">
+    <div id="ctlBanner"></div>
+    <div class="grid g3" id="taskCards">
+      <div class="card task"><h2>Check new releases now</h2><p>Runs the RSS check straight away instead of waiting for the next one.</p><p id="tRssNext"></p><div class="row"><button class="btn" data-job="rss">Check RSS now</button></div></div>
+      <div class="card task"><h2>Search the library now</h2><p>Searches every indexer for your films and shows, one search every <span id="tDelay">30</span> s.</p>
+        <div class="opts"><label><input type="checkbox" id="optRecent"> Include items already searched in the last <span id="tRecent">3 days</span></label>
+        <label><input type="checkbox" id="optOlder"> Include your whole library, not just items added in the last <span id="tOlder">2 weeks</span></label></div>
+        <p id="tSearchEst"></p><div class="row"><button class="btn" id="btnSearch">Start search</button></div></div>
+      <div class="card task"><h2>Retry waiting injections</h2><p>Tries again to add matches that couldn't be added to qBittorrent yet.</p><p id="tRetryCount"></p><div class="row"><button class="btn" data-job="inject">Retry now</button></div></div>
+      <div class="card task"><h2>Tidy up</h2><p>Runs cross-seed's clean-up job, which clears out old entries it no longer needs.</p><div class="row"><button class="btn sec" data-job="cleanup">Run clean-up</button></div></div>
+      <div class="card task"><h2>Refresh indexer details</h2><p>Asks each indexer again what it supports (TV, films, ID searches). Useful after changing an indexer in Prowlarr.</p><div class="row"><button class="btn sec" data-job="updateIndexerCaps">Refresh</button></div></div>
+      <div class="card task"><h2>Restart cross-seed</h2><p id="tDaemon">Restarts the container and checks its settings load.</p><div class="row"><button class="btn sec" id="btnRestart">Restart</button></div></div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card task"><h2>Search one title</h2><p>Look for cross-seeds of one film or show on every indexer, right now.</p>
+        <input type="text" id="oneTitle" list="libList" placeholder="Start typing a film or show…" autocomplete="off"><datalist id="libList"></datalist>
+        <div class="opts"><label><input type="checkbox" id="oneRecent" checked> Search even if it was searched in the last <span class="tRecent2">3 days</span></label></div>
+        <div class="row"><button class="btn" id="btnOne" disabled>Search</button><span class="muted" id="oneHint" style="font-size:13px"></span></div></div>
+      <div class="card task"><h2>Backfill</h2><p>Searches your whole library on just the indexers you pick, for example after adding a new tracker. cross-seed restarts by itself when it finishes.</p>
+        <div id="bfPick" class="ixgrid"></div>
+        <div class="opts" style="flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap"><label for="bfDelay" style="align-items:center">Seconds between searches</label><input type="number" id="bfDelay" min="30" max="600" value="75" style="width:90px"></div>
+        <p id="bfEst"></p>
+        <div class="row"><button class="btn" id="btnBf">Start backfill</button><button class="btn danger" id="btnBfStop" style="display:none">Stop backfill</button></div></div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card"><h2>Waiting to be added</h2><div class="note">Matches cross-seed saved because qBittorrent couldn't take them yet. It retries every hour.</div><ul class="blist" id="retryList"></ul></div>
+      <div class="card"><h2>History</h2><div class="note">Everything run from this page</div><ul class="feed hist" id="ctlHist"></ul></div>
+    </div>
+  </section>
+
+  <!-- ============================== Settings -->
+  <section class="tab" id="tab-settings">
+    <div id="setBanner"></div>
+    <div id="setGroups"></div>
+    <div class="savebar" id="saveBar"><b id="saveCount"></b><span class="sp"></span><button class="btn sec" id="btnDiscard">Undo changes</button><button class="btn" id="btnReview">Review and apply</button></div>
+  </section>
+
+  <dialog id="dlg"><h2 id="dlgTitle"></h2><div id="dlgBody"></div><div class="acts"><button class="btn sec" id="dlgNo">Cancel</button><button class="btn" id="dlgYes">OK</button></div></dialog>
+  <div class="foot"><span id="updated">Loading…</span><span id="since"></span><a id="signout" href="logout" style="display:none">Sign out</a></div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const B = v => { v = v||0; if (v < 1e6) return (v/1e3).toFixed(0)+' KB'; if (v < 1e9) return (v/1e6).toFixed(0)+' MB';
+  if (v < 1e12) return (v/1e9).toFixed(v < 1e10 ? 2 : 1)+' GB'; return (v/1e12).toFixed(2)+' TB'; };
+const Bs = v => v ? B(v) : '–';
+const S = v => !v ? '–' : v < 1e6 ? (v/1e3).toFixed(0)+' KB/s' : (v/1e6).toFixed(1)+' MB/s';
+const big = s => { const m = String(s).match(/^([\d.,]+)\s*(.*)$/); return m ? `${m[1]}<small> ${m[2]}</small>` : esc(s); };
+const day = t => { const d = new Date(t*1000), now = new Date(), y = new Date(now - 864e5);
+  return d.toDateString()===now.toDateString() ? 'Today' : d.toDateString()===y.toDateString() ? 'Yesterday'
+    : d.toLocaleDateString(undefined, {day:'numeric', month:'short'}); };
+const clock = t => new Date(t*1000).toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+const when = t => t ? `${day(t)}, ${clock(t)}` : '–';
+const ago = t => { if (!t) return 'never'; const s = Date.now()/1000 - t; if (s < 90) return 'just now';
+  if (s < 5400) return Math.round(s/60)+' min ago'; if (s < 172800) return Math.round(s/3600)+' h ago'; return Math.round(s/86400)+' days ago'; };
+const dur = h => h < 48 ? Math.round(h)+' h' : (h/24).toFixed(h < 240 ? 1 : 0)+' days';
+const pct = (a,b) => b ? Math.round(a/b*100) : 0;
+const COLOURS = ['#bd4e79','#5b4a9a','#2b8a8a','#c47d12','#3d6fb6','#3f8f4f','#d0654a','#8a5aa8','#6b6585'];
+const MATCH = {MATCH:'Exact', MATCH_SIZE_ONLY:'Size', MATCH_PARTIAL:'Partial'};
+const PRETTY_IDX = n => n.replace(/ \((API|cross-seed)\)$/,'');
+let D = null, range = 30, mode = 'day', sortBy = 'added', filter = 'all', tfilter = '', showAll = false, feedAll = false, colour = {}, tab = 'overview';
+
+// ---------------------------------------------------------------- tabs
+function showTab(t) {
+  tab = t; document.querySelectorAll('.tab').forEach(s => s.classList.toggle('on', s.id === 'tab-'+t));
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  if (history.replaceState) history.replaceState(null, '', '#'+t);
+  if (t === 'tasks' || t === 'settings') loadCtl();
+  if (D) { if (t === 'overview') drawChart(); if (t === 'insights') { drawWeeks(); } if (t === 'activity') drawRss(); }
+}
+document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => showTab(b.dataset.t));
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { showTab(b.dataset.go); scrollTo(0,0); });
+setTimeout(() => showTab(['overview','torrents','trackers','insights','activity','tasks','settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'), 0);
+
+async function load() {
+  try {
+    const r = await fetch('/api/data', {cache:'no-store'});
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    D = await r.json(); render();
+    $('updated').textContent = 'Updated ' + clock(Date.now()/1000) + ' · refreshes every minute';
+  } catch (e) { $('updated').textContent = "Couldn't load the data (" + e.message + "). Retrying in a minute."; }
+}
+
+function render() {
+  $('errs').innerHTML = Object.entries(D.errors||{}).map(([k,v]) => `<div class="err"><b>${esc(k)}</b>: ${esc(v)}</div>`).join('');
+  if (!D.totals) return;
+  colour = {}; D.trackers.filter(t => t.xs_n).forEach((t,i) => colour[t.tracker] = COLOURS[Math.min(i, COLOURS.length-1)]);
+  header(); alerts(); tiles(); backfill(); drawChart(); nowAndTop(); feed();
+  torrentTiles(); filters(); torrentTable();
+  trackerTable(); floors(); matchTable();
+  insights(); drawWeeks();
+  drawRss(); warnings(); searchTable();
+  $('cntT').textContent = D.totals.xs.n;
+  const recent = (D.activity.found||[]).filter(f => Date.now()/1000 - f.t < 86400).length; $('cntA').textContent = recent ? '+'+recent : ''; $('cntA').style.display = recent ? '' : 'none';
+  $('since').textContent = D.history_since ? `Upload history since ${new Date(D.history_since*1000).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}` : '';
+}
+
+function header() {
+  document.querySelectorAll('#tabs [data-t=tasks], #tabs [data-t=settings]').forEach(b => b.style.display = D.control ? '' : 'none');
+  if ((tab === 'tasks' || tab === 'settings') && !D.control) showTab('overview');
+  $('signout').style.display = D.auth === 'password' ? '' : 'none';
+  const qbOk = D.qb.status === 'connected';
+  $('qbPill').className = 'pill ' + (qbOk ? '' : 'warn'); $('qbTxt').textContent = qbOk ? `qBittorrent ↑ ${S(D.qb.up)}` : `qBittorrent ${D.qb.status||'unknown'}`;
+  const rss = (D.search.jobs||{}).rss, stale = !rss || Date.now()/1000 - rss > 3*3600;
+  $('csPill').className = 'pill ' + (stale ? 'warn' : ''); $('csTxt').textContent = 'RSS checked ' + ago(rss);
+}
+
+// ---------------------------------------------------------------- Overview
+function alerts() {
+  const a = [], now = Date.now()/1000, rss = (D.search.jobs||{}).rss;
+  if (!rss || now - rss > 3*3600) a.push(['bad', `<b>cross-seed hasn't checked RSS for ${ago(rss).replace(' ago','')}.</b> It normally checks every 30 minutes, so the container may be stopped or stuck.`]);
+  const rl = D.search.indexers.filter(i => i.status === 'RATE_LIMITED' && i.active);
+  if (rl.length) a.push(['', `<b>Rate limited:</b> ${rl.map(i => esc(PRETTY_IDX(i.name))).join(', ')}. cross-seed waits and tries again by itself.`]);
+  const bad = D.search.indexers.filter(i => i.status && i.status !== 'RATE_LIMITED');
+  if (bad.length) a.push(['bad', `<b>Indexer problem:</b> ${bad.map(i => `${esc(PRETTY_IDX(i.name))} (${esc(i.status.toLowerCase().replace(/_/g,' '))})`).join(', ')}.`]);
+  const stuck = (D.activity.warnings||[]).filter(w => /Will not delete .*incomplete/.test(w.msg) && now - w.last < 86400);
+  stuck.forEach(w => { const m = w.msg.match(/cross-seeds\/(.+?)\.torrent/);
+    a.push(['info', `<b>Waiting to inject:</b> ${esc(m ? m[1] : 'a torrent')} is still incomplete in qBittorrent, so cross-seed retries it every hour (${w.n} tries this week). It sorts itself out once that torrent finishes, or you can delete the .torrent from cross-seed's <code>cross-seeds</code> folder.`]); });
+  const bf = D.activity.backfill;
+  if (bf && bf.running && bf.fails > 5) a.push(['bad', `<b>Backfill errors:</b> ${bf.fails} searches couldn't reach their indexer.`]);
+  const partial = D.torrents.filter(x => x.progress < 1);
+  if (partial.length) a.push(['', `<b>${partial.length} cross-seed${partial.length>1?'s are':' is'} still downloading</b> missing files (partial match): ${partial.map(x => esc(x.name)).slice(0,3).join(', ')}.`]);
+  $('alerts').innerHTML = a.map(([c,h]) => `<div class="alert ${c}">${h}</div>`).join('');
+}
+
+function tiles() {
+  const X = D.totals.xs, O = D.totals.other;
+  $('tN').textContent = X.n; $('tNSub').textContent = `${B(X.size)} seeded with no extra disk`;
+  $('tUp').innerHTML = big(B(X.up));
+  $('tUpSub').textContent = `${pct(X.up, X.up+O.up)}% of everything qBittorrent has uploaded`;
+  $('t7').innerHTML = big(B(X.up7));
+  $('t7Sub').textContent = `${pct(X.up7, X.up7+O.up7)}% of the week's upload · ${B(X.up24)} in 24 h`;
+  $('tNow').innerHTML = X.speed ? big(S(X.speed)) : '0<small> KB/s</small>';
+  $('tNowSub').textContent = `${X.active} uploading · ${X.zero} not uploaded yet`;
+}
+
+function backfill() {
+  const bf = D.activity.backfill, now = Date.now()/1000;
+  const show = bf && (bf.running || (bf.last && now - bf.last < 2*86400));
+  const html = !show ? '' : `<div class="card">
+    <div class="hhead"><h2>Backfill: ${esc(bf.label.split(' + ').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' + '))}</h2>
+      <span class="tag ${bf.running ? 'pink' : bf.finished ? 'ok' : 'warn'}">${bf.running ? '<span class="dot live" style="display:inline-block;width:8px;height:8px;margin-right:5px;background:var(--pink-deep)"></span>Running' : bf.finished ? 'Finished' : 'Stopped'}</span></div>
+    <div class="pbar"><div class="bar thick"><i style="width:${pct(bf.done, bf.total)}%"></i></div><b>${pct(bf.done, bf.total)}%</b></div>
+    <dl class="kv">
+      <dt>Searched</dt><dd>${bf.done} of ${bf.total} library items</dd>
+      <dt>Matches</dt><dd>${bf.matches}${bf.found.length ? ': ' + bf.found.slice(-3).reverse().map(f => esc(f.name)).join(', ') : ''}</dd>
+      <dt>Started</dt><dd>${when(bf.started)}${bf.per_search ? ` · one search every ${Math.round(bf.per_search)} s` : ''}</dd>
+      ${bf.running && bf.eta ? `<dt>Should finish</dt><dd>${when(bf.eta)}</dd>` : bf.last ? `<dt>Last line</dt><dd>${when(bf.last)}</dd>` : ''}
+      ${bf.fails ? `<dt>Failed</dt><dd>${bf.fails} searches couldn't reach the indexer</dd>` : ''}
+    </dl></div>`;
+  $('bfWrap').innerHTML = html; $('bfWrap2').innerHTML = html;
+  $('bfWrap').style.display = $('bfWrap2').style.display = html ? '' : 'none';
+}
+
+function dayBuckets(rangeDays) {
+  const days = new Map(), other = new Map();
+  const now = new Date(); now.setHours(0,0,0,0);
+  const first = D.history_since ? new Date(D.history_since*1000) : new Date(now); first.setHours(0,0,0,0);
+  let start = rangeDays ? new Date(now - (rangeDays-1)*864e5) : first;
+  if (start < first) start = first;
+  for (let d = new Date(start); d <= now; d.setDate(d.getDate()+1)) days.set(d.toDateString(), {});
+  for (const [hr, v] of D.hours) {
+    const k = new Date(hr*1000).toDateString(); if (!days.has(k)) continue;
+    const o = days.get(k); for (const [t,b] of Object.entries(v)) if (t !== '_other') o[t] = (o[t]||0) + b; else other.set(k, (other.get(k)||0) + b);
+  }
+  return {days, other};
+}
+
+function axes(top, unit, y, padL, W) {
+  let s = ''; const uname = unit === 1e9 ? 'GB' : 'MB', step = top/4;
+  for (let i = 0; i <= 4; i++) { const v = step*i; s += `<line class="gl" x1="${padL}" x2="${W}" y1="${y(v)}" y2="${y(v)}"/><text class="ax" x="${padL-8}" y="${y(v)+4}" text-anchor="end">${+(v/unit).toFixed(v/unit < 10 ? 1 : 0)} ${uname}</text>`; }
+  return s;
+}
+function niceTop(max) { const unit = max >= 1e9 ? 1e9 : 1e6, v = max/unit/4, p = Math.pow(10, Math.floor(Math.log10(v||1))), n = v/p;
+  return {unit, top: (n <= 1 ? 1 : n <= 2 ? 2 : n <= 2.5 ? 2.5 : n <= 5 ? 5 : 10) * p * unit * 4}; }
+function tipAt(tip, x, W, html) { tip.innerHTML = html; tip.style.left = x + 'px'; tip.className = 'tip' + (x < 120 ? ' l' : x > W-120 ? ' r' : ''); tip.style.display = 'block'; }
+
+function drawChart() {
+  const svg = $('chartSvg'); if (!svg.clientWidth) return;
+  const W = svg.clientWidth, H = 210, padL = 52, padB = 24, padT = 8;
+  const {days, other} = dayBuckets(range), keys = [...days.keys()], trk = Object.keys(colour);
+  const tot = keys.map(k => Object.values(days.get(k)).reduce((a,b)=>a+b,0));
+  const cum = []; tot.reduce((a,b,i) => (cum[i] = a+b), 0);
+  const series = mode === 'cum' ? cum : tot;
+  const {unit, top} = niceTop(Math.max(1e8, ...series));
+  const y = v => padT + (H-padT-padB) * (1 - v/top), bw = (W-padL)/keys.length;
+  let s = axes(top, unit, y, padL, W);
+  const every = Math.ceil(keys.length / Math.max(2, Math.floor((W-padL)/64)));
+  if (mode === 'cum') {
+    const pts = keys.map((k,i) => [padL + (i+0.5)*bw, y(cum[i])]);
+    s += `<path d="M${pts[0][0]},${y(0)} ${pts.map(p => 'L'+p.join(',')).join(' ')} L${pts.at(-1)[0]},${y(0)} Z" fill="rgba(189,78,121,.14)"/>`;
+    s += `<path d="${pts.map((p,i) => (i?'L':'M')+p.join(',')).join(' ')}" fill="none" stroke="var(--pink-deep)" stroke-width="2.5" stroke-linejoin="round"/>`;
+  }
+  keys.forEach((k,i) => {
+    const x = padL + i*bw, o = days.get(k); let acc = 0;
+    if (mode === 'day') for (const t of trk) { const b = o[t]||0; if (!b) continue;
+      s += `<rect x="${x+bw*0.15}" width="${Math.max(1,bw*0.7)}" y="${y(acc+b)}" height="${Math.max(0.5, y(acc)-y(acc+b))}" fill="${colour[t]}" rx="1.5"/>`; acc += b; }
+    if (i % every === 0 || i === keys.length-1) s += `<text class="ax" x="${x+bw/2}" y="${H-6}" text-anchor="middle">${esc(new Date(k).toLocaleDateString(undefined,{day:'numeric',month:'short'}))}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${x}" width="${bw}" y="${padT}" height="${H-padT-padB}"/>`;
+  });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+  const tip = $('tip');
+  svg.querySelectorAll('rect.hit').forEach(r => {
+    r.onmouseenter = () => { const i = +r.dataset.i, o = days.get(keys[i]);
+      const rows = trk.filter(t => o[t]).map(t => `<span class="sw" style="background:${colour[t]}"></span>${esc(t)} ${B(o[t])}`).join('<br>');
+      tipAt(tip, padL + (i+0.5)*bw, W, `<b>${esc(new Date(keys[i]).toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'}))}</b> · ${B(tot[i])}${mode==='cum' ? ` · ${B(cum[i])} so far` : ''}${rows ? '<br>'+rows : ''}<br><span style="opacity:.8">Your other torrents ${B(other.get(keys[i]))}</span>`); };
+    r.onmouseleave = () => tip.style.display = 'none';
+  });
+  $('legend').innerHTML = mode === 'day' ? trk.map(t => `<span><span class="sw" style="background:${colour[t]}"></span>${esc(t)}</span>`).join('') : '';
+  const sum = tot.reduce((a,b)=>a+b,0), best = Math.max(...tot), bi = tot.indexOf(best);
+  $('chartNote').textContent = `${B(sum)} over these ${keys.length} days, about ${B(sum/keys.length)} a day.` + (best ? ` Best day: ${new Date(keys[bi]).toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'short'})} (${B(best)}).` : '');
+}
+
+function nowAndTop() {
+  const up = D.torrents.filter(x => x.speed > 0).sort((a,b) => b.speed - a.speed);
+  $('nowTag').textContent = up.length ? `${up.length} active` : 'idle'; $('nowTag').className = 'tag ' + (up.length ? 'ok' : '');
+  const recent = D.torrents.filter(x => x.uploaded && x.last_activity).sort((a,b) => b.last_activity - a.last_activity).slice(0, 4);
+  $('nowList').innerHTML = up.length ? up.slice(0,6).map(x => `<li><div class="row"><span>${esc(x.name)}<span class="sub muted"><span class="sw" style="background:${colour[x.tracker]}"></span>${esc(x.tracker)} · ${x.leechers} peer${x.leechers===1?'':'s'}</span></span><span><b style="color:var(--ink)">${S(x.speed)}</b></span></div></li>`).join('')
+    : `<li class="empty">Nothing is uploading right now. Most recently active:</li>` + recent.map(x => `<li><div class="row"><span>${esc(x.name)}<span class="sub muted">${esc(x.tracker)}</span></span><span>${ago(x.last_activity)}</span></div></li>`).join('');
+  const top = D.torrents.slice().sort((a,b) => b.uploaded - a.uploaded).slice(0,6), max = Math.max(1, ...top.map(x => x.uploaded));
+  $('topList').innerHTML = top.map(x => `<li><div class="row"><span>${esc(x.name)}<span class="sub muted">${esc(x.tracker)} · ${(x.uploaded/Math.max(1,x.size)).toFixed(2)}× its size</span></span><span>${B(x.uploaded)}</span></div><div class="bar"><i style="width:${x.uploaded/max*100}%;background:${colour[x.tracker]}"></i></div></li>`).join('');
+}
+
+function feedItem(f) {
+  const t = Object.keys(colour).find(k => f.indexer.startsWith(k)) || '';
+  return `<li><span class="when">${esc(day(f.t))}<br>${esc(clock(f.t))}</span><span class="what">${esc(f.name)}<span class="sub muted">${t ? `<span class="sw" style="background:${colour[t]}"></span>` : ''}${esc(PRETTY_IDX(f.indexer))} · ${MATCH[f.decision] || esc(f.decision)} match · ${f.via === 'rss' ? 'new release (RSS)' : f.via === 'search' ? 'library search' : 'backfill'}</span></span></li>`;
+}
+function feed() {
+  const f = D.activity.found || [];
+  $('feedShort').innerHTML = f.slice(0,5).map(feedItem).join('') || '<li class="empty">No finds in the last 14 days.</li>';
+  const shown = feedAll ? f : f.slice(0, 15);
+  $('feed').innerHTML = shown.map(feedItem).join('') || '<li class="empty">No finds in the last 14 days.</li>';
+  $('feedMore').innerHTML = f.length > 15 ? `<button class="chip" id="feedBtn">${feedAll ? 'Show fewer' : 'Show all ' + f.length}</button>` : '';
+  if ($('feedBtn')) $('feedBtn').onclick = () => { feedAll = !feedAll; feed(); };
+}
+
+// ---------------------------------------------------------------- Torrents
+const quietOf = x => Date.now()/1000 - x.added > 14*86400 && !x.up14;
+function torrentTiles() {
+  const T = D.torrents, withRule = T.filter(x => x.rule_met !== null), met = withRule.filter(x => x.rule_met);
+  $('rMet').textContent = `${met.length} of ${withRule.length}`;
+  $('rMetSub').textContent = withRule.length - met.length ? `${withRule.length - met.length} still owe seed time or ratio, so keep them` : 'every cross-seed has met its tracker rule';
+  $('rMetBar').style.width = pct(met.length, withRule.length) + '%';
+  const q = T.filter(quietOf);
+  $('quiet').textContent = `${q.length} torrent${q.length===1?'':'s'}`;
+  $('quietSub').textContent = q.length ? `${B(q.reduce((a,x)=>a+x.size,0))} added over 14 days ago with no upload since. They cost nothing to keep.` : 'Everything older than 14 days has uploaded recently';
+  const dl = T.reduce((a,x)=>a+(x.downloaded||0),0), n = T.filter(x => x.downloaded > 1e6).length;
+  $('dl').innerHTML = big(B(dl)); $('dlSub').textContent = n ? `${n} partial match${n>1?'es':''} needed missing files. Everything else came free.` : 'All matched in full, nothing downloaded';
+}
+
+function filters() {
+  const T = D.torrents, cnt = f => T.filter(f).length;
+  const opts = [['all','All',T.length],['uploading','Uploading now',cnt(x=>x.speed>0)],['week','Earned this week',cnt(x=>x.up7>0)],
+    ['zero','Nothing uploaded yet',cnt(x=>!x.uploaded)],['quiet','Quiet 14 days',cnt(quietOf)],['owes','Rule not met yet',cnt(x=>x.rule_met===false)],
+    ['partial','Partial matches',cnt(x=>x.match==='MATCH_PARTIAL')],['tv','TV',cnt(x=>x.kind==='tv')]];
+  $('filterChips').innerHTML = opts.filter(o => o[2] || o[0]==='all').map(([k,l,n]) => `<button class="chip ${filter===k?'on':''}" data-f="${k}">${esc(l)}<span class="n">${n}</span></button>`).join('');
+  $('trackerChips').innerHTML = `<button class="chip ${!tfilter?'on':''}" data-tf="">Every tracker</button>` + Object.keys(colour).map(t => `<button class="chip ${tfilter===t?'on':''}" data-tf="${esc(t)}"><span class="sw" style="background:${colour[t]}"></span>${esc(t)}<span class="n">${T.filter(x=>x.tracker===t).length}</span></button>`).join('');
+  $('filterChips').querySelectorAll('button').forEach(b => b.onclick = () => { filter = b.dataset.f; showAll = false; filters(); torrentTable(); });
+  $('trackerChips').querySelectorAll('button').forEach(b => b.onclick = () => { tfilter = b.dataset.tf; showAll = false; filters(); torrentTable(); });
+}
+const FIL = {all:()=>true, uploading:x=>x.speed>0, week:x=>x.up7>0, zero:x=>!x.uploaded, quiet:quietOf, owes:x=>x.rule_met===false, partial:x=>x.match==='MATCH_PARTIAL', tv:x=>x.kind==='tv'};
+
+function ruleCell(x) {
+  if (x.rule_met === null) return '<span class="muted">no rule</span>';
+  if (x.rule_met) return '<span class="tag ok">Met</span>' + (x.bonus ? '<span class="sub">earns bonus points</span>' : '');
+  const left = Math.max(0, x.rule_hours - x.seed_hours);
+  return `<span class="tag warn">${dur(left)} to go</span><span class="sub">${x.rule_ratio ? `or ratio ${x.rule_ratio}` : 'seed time only'}</span>`;
+}
+function torrentTable() {
+  let rows = D.torrents.filter(x => FIL[filter](x) && (!tfilter || x.tracker === tfilter));
+  rows = rows.slice().sort((a,b) => (b[sortBy]||0) - (a[sortBy]||0));
+  const shown = showAll ? rows : rows.slice(0, 25);
+  $('tor').tBodies[0].innerHTML = shown.map(x => {
+    const state = x.progress < 1 ? `<span class="tag warn">${Math.round(x.progress*100)}% done</span> ` : /error|missing/i.test(x.state) ? `<span class="tag bad">${esc(x.state)}</span> ` : '';
+    const m = MATCH[x.match] ? `${MATCH[x.match]} match` : 'Match unknown';
+    return `<tr><td class="nm">${state}${esc(x.name)}
+        <span class="sub"><span class="sw" style="background:${colour[x.tracker]||'#999'}"></span>${esc(x.tracker)} · ${m} · ${esc(x.source_type)}${x.source && x.source !== x.name ? ' · your file: ' + esc(x.source) : ''}</span></td>
+      <td data-l="Added">${esc(day(x.added))}<span class="sub">${esc(clock(x.added))}</span></td>
+      <td data-l="Size">${B(x.size)}</td>
+      <td data-l="Uploaded">${Bs(x.uploaded)}<span class="sub">${x.uploaded ? (x.ratio||0).toFixed(2)+' ratio' : ''}</span></td>
+      <td data-l="Last 7 days">${x.up7 === null ? '<span class="muted">?</span>' : Bs(x.up7)}<span class="sub">${x.up24 ? B(x.up24)+' in 24 h' : ''}</span></td>
+      <td data-l="Now">${S(x.speed)}<span class="sub">${x.seeds ?? '–'} seeds · ${x.leechers ?? '–'} peers</span></td>
+      <td data-l="Seeding rule">${ruleCell(x)}</td></tr>`;
+  }).join('') || '<tr><td class="empty">Nothing matches this filter.</td></tr>';
+  $('moreWrap').innerHTML = rows.length > 25 ? `<button class="chip" id="moreBtn">${showAll ? 'Show fewer' : `Show all ${rows.length}`}</button>` : '';
+  if ($('moreBtn')) $('moreBtn').onclick = () => { showAll = !showAll; torrentTable(); };
+}
+
+// ---------------------------------------------------------------- Trackers
+function trackerTable() {
+  const rows = D.trackers.filter(t => t.xs_n);
+  $('trk').tBodies[0].innerHTML = rows.map(t => {
+    const share = (t.xs_up30 + t.own_up30) ? t.xs_up30 / (t.xs_up30 + t.own_up30) * 100 : null;
+    const mine = D.torrents.filter(x => x.tracker === t.tracker && x.rule_met !== null), met = mine.filter(x => x.rule_met).length;
+    return `<tr><td class="nm"><span class="sw" style="background:${colour[t.tracker]}"></span>${esc(t.tracker)}<span class="sub">${esc(t.host)}</span></td>
+      <td data-l="Cross-seeds">${t.xs_n}<span class="sub">${B(t.xs_size)}</span></td>
+      <td data-l="Uploaded">${Bs(t.xs_up)}<span class="sub">${t.xs_size ? (t.xs_up/t.xs_size).toFixed(2)+' ratio' : ''}</span></td>
+      <td data-l="Last 7 days">${Bs(t.xs_up7)}</td><td data-l="Last 30 days">${Bs(t.xs_up30)}</td>
+      <td data-l="Rule met" class="hide-m">${mine.length ? `${met} of ${mine.length}` : '<span class="muted">no rule</span>'}</td>
+      <td data-l="Share of upload">${share === null ? '<span class="muted">no upload yet</span>' : Math.round(share)+'%'}${share === null ? '' : `<div class="bar"><i style="width:${share}%;background:${colour[t.tracker]}"></i></div>`}</td></tr>`;
+  }).join('') || '<tr><td class="empty">No cross-seeded torrents in qBittorrent.</td></tr>';
+}
+
+function floors() {
+  const out = Object.entries(D.floors).map(([host, floor]) => {
+    const t = D.trackers.find(x => x.host === host) || {tracker: host, xs_n: 0, xs_up: 0, xs_up30: 0, xs_down: 0};
+    const net = (t.xs_up||0) - (t.xs_down||0);
+    return `<div class="card" style="background:#faf7fd">
+      <div class="lab"><span class="sw" style="background:${colour[t.tracker]||'#c9c2dc'}"></span>${esc(t.tracker)} · keep account ratio above ${floor.toFixed(2)}</div>
+      <div class="big sm">${net > 0 ? '+' + B(net) : net < 0 ? '−' + B(-net) : 'Nothing yet'}</div>
+      <div class="sub">${t.xs_n ? `net upload from ${t.xs_n} cross-seed${t.xs_n>1?'s':''} · ${B(t.xs_up30)} in 30 days` : 'no cross-seeds there yet'}</div></div>`;
+  });
+  $('floors').innerHTML = out.join('');
+  $('floorsCard').style.display = out.length ? '' : 'none';
+}
+
+function matchTable() {
+  $('dec').tBodies[0].innerHTML = D.search.by_tracker.map(t => {
+    const hr = t.searches ? t.matches / t.searches * 100 : null;
+    return `<tr><td class="nm">${colour[t.tracker] ? `<span class="sw" style="background:${colour[t.tracker]}"></span>` : ''}${esc(t.tracker)}</td><td data-l="Matched">${t.matches}</td>
+      <td data-l="Last 30 days">${t.matches_30d}</td><td data-l="Rejected" class="muted">${t.rejected}</td>
+      <td data-l="Searches" class="muted">${t.searches ? t.searches.toLocaleString() : '–'}</td>
+      <td data-l="Hit rate">${hr === null ? '<span class="muted">RSS only</span>' : hr.toFixed(hr < 10 ? 1 : 0) + '%'}</td></tr>`; }).join('') || '<tr><td class="empty">No decisions yet.</td></tr>';
+}
+
+// ---------------------------------------------------------------- Insights
+function blist(el, rows, val = r => r.up, fmt = Bs, sub = () => '') {
+  const max = Math.max(1e-9, ...rows.map(val));
+  $(el).innerHTML = rows.map(r => `<li><div class="row"><span>${esc(r.key)} <span class="muted">· ${r.n}</span>${sub(r)}</span><span>${fmt(val(r))}</span></div>
+    <div class="bar"><i style="width:${val(r)/max*100}%"></i></div></li>`).join('') || '<li class="empty">None yet.</li>';
+}
+function insights() {
+  const perGB = r => r.size ? r.up / r.size * 1e9 : 0;
+  blist('bSource', D.by_source.slice().sort((a,b) => perGB(b) - perGB(a)), perGB, v => B(v) + ' per GB', r => `<span class="sub muted">${B(r.up)} from ${B(r.size)}</span>`);
+  blist('bMatch', D.by_match); blist('bKind', D.by_kind);
+  const ageOrder = ['Under 7 days','7–30 days','Over 30 days'], upOrder = ['Nothing yet','Under 1 GB','1–10 GB','10 GB+'];
+  blist('bAge', ageOrder.map(k => D.by_age.find(r => r.key === k)).filter(Boolean));
+  blist('bUp', upOrder.map(k => D.by_upload.find(r => r.key === k)).filter(Boolean), r => r.n, v => `${v} torrent${v===1?'':'s'}`);
+  heatmap();
+}
+
+function heatmap() {
+  const grid = Array.from({length:7}, () => Array(24).fill(0)), cut = Date.now()/1000 - 30*86400;
+  for (const [hr, v] of D.hours) { if (hr < cut) continue; const b = Object.entries(v).filter(([k]) => k !== '_other').reduce((a,[,x])=>a+x,0);
+    const d = new Date(hr*1000); grid[(d.getDay()+6)%7][d.getHours()] += b; }
+  const max = Math.max(1, ...grid.flat()), names = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  let h = '<span></span>' + Array.from({length:24}, (_,i) => `<span class="hr ${i%6===0?'k':''}">${i%3===0 ? (i===0?'12a':i<12?i+'a':i===12?'12p':(i-12)+'p') : ''}</span>`).join('');
+  grid.forEach((row,di) => { h += `<span>${names[di]}</span>` + row.map((b,hi) => `<i title="${names[di]} ${hi}:00 · ${B(b)}" style="${b ? `background:rgba(189,78,121,${0.12 + 0.88*Math.sqrt(b/max)})` : ''}"></i>`).join(''); });
+  $('heat').innerHTML = h;
+  const flat = grid.flatMap((r,d) => r.map((b,hh) => [b,d,hh])).sort((a,b) => b[0]-a[0])[0];
+  $('heatNote').textContent = flat && flat[0] ? `Busiest slot: ${names[flat[1]]} around ${flat[2]}:00 (${B(flat[0])} over the month).` : 'Not enough history yet.';
+}
+
+function drawWeeks() {
+  const svg = $('wSvg'); if (!svg.clientWidth) return;
+  const W = svg.clientWidth, H = 170, padL = 52, padB = 24, padT = 8, weeks = new Map();
+  for (const [hr, v] of D.hours) { const d = new Date(hr*1000); d.setHours(0,0,0,0); d.setDate(d.getDate() - (d.getDay()+6)%7);
+    const k = d.getTime(), o = weeks.get(k) || {xs:0, other:0};
+    for (const [t,b] of Object.entries(v)) if (t === '_other') o.other += b; else o.xs += b; weeks.set(k, o); }
+  const keys = [...weeks.keys()].sort((a,b)=>a-b);
+  if (!keys.length) { svg.innerHTML = ''; return; }
+  const {unit, top} = niceTop(Math.max(1e8, ...keys.map(k => weeks.get(k).xs)));
+  const y = v => padT + (H-padT-padB) * (1 - v/top), bw = Math.min(90, (W-padL)/keys.length);
+  let s = axes(top, unit, y, padL, W);
+  keys.forEach((k,i) => { const o = weeks.get(k), x = padL + i*bw;
+    s += `<rect x="${x+bw*0.18}" width="${bw*0.64}" y="${y(o.xs)}" height="${y(0)-y(o.xs)}" fill="var(--pink-deep)" rx="3"/>`;
+    s += `<text class="ax" x="${x+bw/2}" y="${H-6}" text-anchor="middle">${new Date(k).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${x}" width="${bw}" y="${padT}" height="${H-padT-padB}"/>`; });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+  svg.querySelectorAll('rect.hit').forEach(r => { r.onmouseenter = () => { const i = +r.dataset.i, o = weeks.get(keys[i]);
+      tipAt($('wtip'), padL + (i+0.5)*bw, W, `<b>Week of ${new Date(keys[i]).toLocaleDateString(undefined,{day:'numeric',month:'short'})}</b><br>Cross-seeds ${B(o.xs)} · ${pct(o.xs, o.xs+o.other)}% of all upload`); };
+    r.onmouseleave = () => $('wtip').style.display = 'none'; });
+}
+
+// ---------------------------------------------------------------- Activity
+function drawRss() {
+  const svg = $('rssSvg'), rows = D.activity.rss || [];
+  const tot = rows.reduce((a,r)=>a+r.candidates,0);
+  $('rssNote').textContent = rows.length ? `New releases cross-seed checked against your library each day. ${tot.toLocaleString()} in ${rows.length} days, last check ${ago(D.search.jobs.rss)}.` : 'No RSS checks logged yet.';
+  if (!svg.clientWidth || !rows.length) return;
+  const W = svg.clientWidth, H = 120, padB = 20, padT = 6, max = Math.max(1, ...rows.map(r=>r.candidates)), bw = W/rows.length;
+  let s = '';
+  rows.forEach((r,i) => { const h = (H-padT-padB) * r.candidates/max, x = i*bw;
+    s += `<rect x="${x+bw*0.15}" width="${bw*0.7}" y="${H-padB-h}" height="${h}" fill="var(--violet)" rx="2"/>`;
+    if (i % Math.ceil(rows.length/6) === 0 || i === rows.length-1) s += `<text class="ax" x="${x+bw/2}" y="${H-5}" text-anchor="middle">${new Date(r.day+'T12:00Z').toLocaleDateString(undefined,{day:'numeric',month:'short'})}</text>`;
+    s += `<rect class="hit" data-i="${i}" x="${x}" width="${bw}" y="0" height="${H-padB}"/>`; });
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = s;
+  svg.querySelectorAll('rect.hit').forEach(r => { r.onmouseenter = () => { const x = rows[+r.dataset.i];
+      tipAt($('rtip'), (+r.dataset.i+0.5)*bw, W, `<b>${new Date(x.day+'T12:00Z').toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}</b><br>${x.candidates.toLocaleString()} releases checked in ${x.scans} scans`); };
+    r.onmouseleave = () => $('rtip').style.display = 'none'; });
+}
+
+function warnings() {
+  const w = (D.activity.warnings||[]).filter(x => !/please read/.test(x.msg));
+  $('warns').innerHTML = w.map(x => `<li><div class="row"><span>${x.level === 'error' ? '<span class="tag bad">Error</span> ' : ''}${esc(x.msg)}<span class="sub muted">last ${ago(x.last)}</span></span><span>${x.n}×</span></div></li>`).join('') || '<li class="empty">No warnings. Nice.</li>';
+}
+
+function searchTable() {
+  const S2 = D.search;
+  $('searchNote').textContent = `Searches cross-seed sent to each indexer. It knows ${S2.searchees} items from your library. Last library search ${ago(S2.jobs.search)}, last RSS check ${ago(S2.jobs.rss)}.` + (D.activity.backfill && D.activity.backfill.running ? ' While the backfill runs, cross-seed only uses its indexers, so the rest show as Paused until it restarts.' : '');
+  $('idx').tBodies[0].innerHTML = S2.indexers.map(i => {
+    const st = i.status === 'RATE_LIMITED' ? '<span class="tag warn">Rate limited</span>' : i.status ? `<span class="tag bad">${esc(i.status)}</span>`
+      : i.active ? '<span class="tag ok">Active</span>' : '<span class="tag">Paused</span>';
+    return `<tr><td class="nm">${colour[i.tracker] ? `<span class="sw" style="background:${colour[i.tracker]}"></span>` : ''}${esc(i.name)}</td><td data-l="Status">${st}</td><td data-l="24 h">${i.searches_24h.toLocaleString()}</td>
+      <td data-l="7 days">${i.searches_7d.toLocaleString()}</td><td data-l="All time" class="muted">${i.searches_all.toLocaleString()}</td><td data-l="Last search" class="muted">${ago(i.last_search)}</td></tr>`; }).join('');
+}
+
+$('rangeChips').querySelectorAll('button').forEach(b => b.onclick = () => { range = +b.dataset.r;
+  $('rangeChips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
+$('modeChips').querySelectorAll('button').forEach(b => b.onclick = () => { mode = b.dataset.m;
+  $('modeChips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); drawChart(); });
+$('sortChips').querySelectorAll('button').forEach(b => b.onclick = () => { sortBy = b.dataset.s;
+  $('sortChips').querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); torrentTable(); });
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => D && (drawChart(), drawWeeks(), drawRss()), 150); });
+// ================================================================ settings and tasks
+// Changes go to /api/ctl, which queues them for the crossseed-ctl helper. That helper validates,
+// applies and reports back in /api/ctl's status (history). The page never sees keys or passwords.
+let C = null, pending = {}, ctlTimer = null, waitFor = null, drafts = {}, errs = {};
+const FIELDS = [
+  {group: 'Indexers', note: 'Which Prowlarr indexers cross-seed searches. Tip: if an indexer is freeleech-only for Radarr and Sonarr, a second copy without that filter lets cross-seed match everything.', keys: [
+    {k:'torznab', label:'Indexers cross-seed uses', kind:'torznab'}]},
+  {group: 'Schedule and limits', keys: [
+    {k:'rssCadence', label:'Check new releases (RSS) every', kind:'dur', off:'Off', presets:['10 minutes','15 minutes','30 minutes','1 hour'], d:'How often cross-seed checks each indexer for new uploads. Minimum 10 minutes.'},
+    {k:'searchCadence', label:'Search the library every', kind:'dur', off:'Off', presets:['1 day','2 days','1 week'], d:'How often the scheduled library search runs. At least 1 day, and no more than a third of the "recently searched" window.'},
+    {k:'delay', label:'Seconds between searches', kind:'int', unit:'s', d:'Pause between searches. Higher is kinder to trackers. Minimum 30.'},
+    {k:'searchLimit', label:'Searches per run (per indexer)', kind:'int', off:'No limit', d:'Caps how many items one scheduled search covers. The rest wait for the next run.'},
+    {k:'excludeRecentSearch', label:'Skip items searched in the last', kind:'dur', presets:['3 days','1 week','30 days','90 days'], d:'Stops the same film being searched again too soon.'},
+    {k:'excludeOlder', label:'Only search items added in the last', kind:'dur', presets:['2 weeks','30 days','450 days'], d:'Older items are left out of scheduled searches. Must be 2 to 5 times the "skip recently searched" window. A backfill ignores this.'},
+    {k:'snatchTimeout', label:'Give up on a .torrent download after', kind:'dur', off:'Never', presets:['30 seconds','1 minute']},
+    {k:'searchTimeout', label:'Give up on a search after', kind:'dur', off:'Never', presets:['1 minute','2 minutes','5 minutes']}]},
+  {group: 'Matching', keys: [
+    {k:'matchMode', label:'How strict matching is', kind:'enum', opts:{strict:'Strict: every file name must match', flexible:'Flexible: allows renamed files', partial:'Partial: also allows missing small files (.nfo, .srt)'}, d:'All three are safe. Partial finds the most; missing bits are downloaded (up to the auto-resume limit below).'},
+    {k:'includeSingleEpisodes', label:'Include single episodes', kind:'bool', d:'Search for and match single-episode torrents, not just season packs.'},
+    {k:'seasonFromEpisodes', label:'Build season packs from episodes', kind:'pct', off:'Off', d:'Match a season pack when you have at least this share of its episodes. Below 100% needs Partial matching.'},
+    {k:'includeNonVideos', label:'Include non-video torrents', kind:'bool', d:'Also match torrents that are mostly not video (music, books, disc folders).'},
+    {k:'fuzzySizeThreshold', label:'Size tolerance', kind:'pct', d:'How different in size a release can be before it is ruled out early. Leave at 2% unless you have a reason.'},
+    {k:'blockList', label:'Never match', kind:'lines', d:'One rule per line, for example <code>name:CAM</code>, <code>category:tv-sonarr</code>, <code>tracker:example.org</code>, <code>sizeBelow:100000000</code>.'},
+    {k:'useClientTorrents', label:'Use torrents already in qBittorrent', kind:'bool', d:'Find matches for what qBittorrent is already seeding as well as your library folders.'},
+    {k:'dataDirs', label:'Library folders to match from', kind:'paths', d:'Folders inside the cross-seed container, one per line.'},
+    {k:'maxDataDepth', label:'How deep to look in those folders', kind:'int', d:'Folder levels to scan. 3 suits /data/tv/Show/Season/episode.'}]},
+  {group: 'Adding matches to qBittorrent', keys: [
+    {k:'action', label:'When a match is found', kind:'enum', opts:{inject:'Add it to qBittorrent', save:'Only save the .torrent file'}},
+    {k:'linkDirs', label:'Link folders', kind:'paths', d:'Where cross-seed makes its links to your files. Must be on the same disk for hardlinks.'},
+    {k:'linkType', label:'Link type', kind:'enum', opts:{hardlink:'Hardlink (recommended here)', symlink:'Symlink', reflink:'Reflink'}},
+    {k:'flatLinking', label:'One flat link folder', kind:'bool', d:'Old v5 layout. Leave off: each tracker gets its own folder.'},
+    {k:'linkCategory', label:'qBittorrent category', kind:'str', d:'Category given to every cross-seed. The dashboard uses it to find them.'},
+    {k:'duplicateCategories', label:'Tag with the original category', kind:'bool', d:'Adds a tag like <code>radarr.cross-seed</code> so you can tell where each came from.'},
+    {k:'skipRecheck', label:'Skip rechecking when possible', kind:'bool', d:'Partial matches are always rechecked either way.'},
+    {k:'autoResumeMaxDownload', label:'Auto-resume if missing at most', kind:'mb', d:'A partial match missing more than this stays paused. Maximum 50 MB.'},
+    {k:'ignoreNonRelevantFilesToResume', label:'Ignore extras when resuming', kind:'bool', d:'Also resume if what is missing is smaller than the samples, .nfo and extras in the torrent.'},
+    {k:'torrentDir', label:'qBittorrent .torrent folder', kind:'path', off:'Not used', d:'Only needed if not using the qBittorrent connection.'},
+    {k:'outputDir', label:'Retry / save folder', kind:'path', off:'Default (cross-seeds)', d:'Where matches wait when they can\'t be added yet.'}]},
+  {group: 'Connections (read only)', note: 'These hold passwords or API keys, so the dashboard never sees or changes them. Edit config.js by hand if you need to.', keys: [
+    {k:'torrentClients', label:'Torrent client', kind:'ro'}, {k:'sonarr', label:'Sonarr', kind:'ro'}, {k:'radarr', label:'Radarr', kind:'ro'},
+    {k:'notificationWebhookUrls', label:'Notifications', kind:'ro'}, {k:'apiKey', label:'cross-seed API key', kind:'ro'}, {k:'host', label:'Listens on', kind:'ro'}, {k:'port', label:'Port', kind:'ro'}]}];
+const ALLF = FIELDS.flatMap(g => g.keys);
+const DURRX = /^\s*\d+(\.\d+)?\s*(ms|milliseconds?|msecs?|s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?|d|days?|w|weeks?|y|yrs?|years?)\s*$/i;
+const ixName = id => ((C && C.prowlarr) || []).find(p => p.id === id)?.name || `Prowlarr indexer ${id}`;
+
+async function loadCtl() {
+  clearTimeout(ctlTimer);
+  try {
+    const r = await fetch('/api/ctl', {cache:'no-store'}); C = await r.json();
+    renderCtl();
+  } catch (e) { $('ctlBanner').innerHTML = $('setBanner').innerHTML = `<div class="banner bad">Couldn't load the controls (${esc(e.message)}).</div>`; }
+  if (tab === 'tasks' || tab === 'settings' || waitFor) ctlTimer = setTimeout(loadCtl, waitFor ? 2500 : 8000);
+}
+
+function ctlBanner() {
+  const b = [];
+  if (C && C.control === false) b.push(['', "<b>Settings and tasks are turned off.</b> Set <code>CONTROL=on</code>, a sign-in, and run the crossseed-ctl helper to use them (see the README)."]);
+  else if (!C || C.missing) b.push(['bad', "<b>The control helper hasn't reported yet.</b> crossseed-ctl checks for requests every few seconds (sidecar) or once a minute (cron). Nothing can be changed until it reports."]);
+  else if (C.helper_age > 150) b.push(['bad', `<b>The control helper last checked in ${ago(C.updated)}.</b> Changes will wait until it runs again. Is the crossseed-ctl container (or cron job) running?`]);
+  if (C && C.daemon && !C.daemon.up) b.push(['bad', `<b>cross-seed isn't running</b> (${esc(C.daemon.status)}).`]);
+  if (C && C.search_running) {
+    const bf = D && D.activity && D.activity.backfill;
+    b.push(['warn', `<b>A backfill is running${bf && bf.label ? ' (' + esc(bf.label) + ')' : ''}.</b> Settings changes and restarts wait until it ends${bf && bf.eta ? ', about ' + esc(when(bf.eta)) : ''}, because restarting cross-seed would stop it.`]);
+  }
+  if (C && C.current) b.push(['', `<b>Working on it:</b> ${esc(C.current.what || C.current.kind)} (asked ${ago(C.current.at)})…`]);
+  else if (C && C.pending) b.push(['', `<b>${C.pending} request${C.pending>1?'s':''} waiting</b> for the helper (it checks every 2 seconds while running).`]);
+  if (waitFor && waitFor.result) b.push([waitFor.result.ok ? 'ok' : 'bad', `<b>${waitFor.result.ok ? 'Done' : 'Not done'}:</b> ${esc(waitFor.result.result)}`]);
+  else if (waitFor) b.push(['', `<b>Sent:</b> ${esc(waitFor.what)}. Waiting for the result…`]);
+  return b.map(([c,h]) => `<div class="banner ${c}">${h}</div>`).join('');
+}
+
+function renderCtl() {
+  if (waitFor && !waitFor.result && C && C.history) {
+    const h = C.history.find(x => x.id === waitFor.id && x.done);
+    if (h) { waitFor.result = h; if (h.kind === 'settings' && h.ok) pending = {}; setTimeout(() => { if (waitFor && waitFor.result === h) { waitFor = null; renderCtl(); } }, 20000); }
+  }
+  const html = ctlBanner(); $('ctlBanner').innerHTML = html; $('setBanner').innerHTML = html;
+  const q = C && (C.pending || (C.current ? 1 : 0)); $('cntQ').style.display = q ? '' : 'none'; $('cntQ').textContent = q || '';
+  if (!C || !C.settings) return;
+  renderTasks();
+  const sig = JSON.stringify([C.rev, C.settings, (C.prowlarr || []).map(p => p.id + p.name + p.enabled)]);
+  const typing = document.activeElement && $('tab-settings').contains(document.activeElement) && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if ((sig !== lastSig || !$('setGroups').children.length) && !typing) { lastSig = sig; renderSettings(); }
+  updSaveBar();
+}
+let lastSig = null;
+function updSaveBar() {
+  const locked = C.search_running || !!C.current || !!C.pending, n = Object.keys(pending).length;
+  const ne = Object.keys(errs).length;
+  $('saveBar').classList.toggle('on', n > 0 || ne > 0); $('saveCount').textContent = `${n} change${n === 1 ? '' : 's'} not applied yet` + (ne ? ` · fix ${ne} highlighted` : '');
+  $('btnReview').disabled = locked || ne > 0; $('btnReview').title = locked ? 'Waits until the backfill or the current request finishes' : '';
+}
+
+async function send(body, what) {
+  try {
+    const r = await fetch('/api/ctl', {method:'POST', headers:{'Content-Type':'application/json','X-Requested-With':'crossseed-dash'}, body: JSON.stringify(Object.assign({summary: what}, body))});
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'HTTP ' + r.status);
+    waitFor = {id: j.id, what}; renderCtl(); loadCtl();
+  } catch (e) { waitFor = {what, result: {ok:false, result: e.message}}; renderCtl(); }
+}
+
+function ask(title, bodyHtml, yes, danger) {
+  return new Promise(res => {
+    $('dlgTitle').textContent = title; $('dlgBody').innerHTML = bodyHtml; $('dlgYes').textContent = yes || 'OK';
+    $('dlgYes').className = 'btn' + (danger ? ' danger' : '');
+    const d = $('dlg'); d.showModal();
+    $('dlgYes').onclick = () => { d.close(); res(true); }; $('dlgNo').onclick = () => { d.close(); res(false); };
+    d.oncancel = () => res(false);
+  });
+}
+
+// ---------------------------------------------------------------- Tasks
+function renderTasks() {
+  const st = C.settings, busy = !!(C.current || C.pending), bfRun = C.search_running;
+  $('tDelay').textContent = st.delay.value; $('tRecent').textContent = st.excludeRecentSearch.value || 'never';
+  document.querySelectorAll('.tRecent2').forEach(e => e.textContent = st.excludeRecentSearch.value || '–');
+  $('tOlder').textContent = st.excludeOlder.value || 'forever';
+  $('tRssNext').textContent = D && D.search && D.search.jobs.rss ? `Last checked ${ago(D.search.jobs.rss)}, every ${st.rssCadence.value || 'never (off)'}.` : '';
+  const lib = (C.library || []).length, est = n => { const h = n * st.delay.value / 3600; return h < 1 ? Math.round(h*60) + ' minutes' : h.toFixed(1) + ' hours'; };
+  const upd = () => { $('tSearchEst').textContent = $('optOlder').checked ? `Up to ${lib} items, roughly ${est(lib)}. Uses a lot of API calls, so save it for when you need it.` : 'Only recent items, usually a few minutes.'; };
+  $('optOlder').onchange = upd; upd();
+  $('tRetryCount').textContent = C.retries.length ? `${C.retries.length} waiting right now.` : 'Nothing waiting right now.';
+  const ds = C.daemon || {};
+  $('tDaemon').textContent = ds.up ? `Running since ${when(Date.parse(ds.started)/1000)}. Restarting takes about 10 seconds and checks its settings load.` : `cross-seed is ${ds.status || 'not running'}.`;
+  document.querySelectorAll('[data-job]').forEach(b => { b.disabled = busy || !ds.up; b.onclick = () => send({kind:'job', name: b.dataset.job}, b.textContent); });
+  $('btnSearch').disabled = busy || !ds.up;
+  $('btnSearch').onclick = async () => {
+    const all = $('optOlder').checked, rec = $('optRecent').checked;
+    if (all && !await ask('Search your whole library?', `<p>That's up to ${lib} searches on every indexer, roughly ${est(lib)}. Trackers count these API calls, and some limit how many you can make an hour.</p>`, 'Start search')) return;
+    send({kind:'job', name:'search', ignoreExcludeRecentSearch: rec, ignoreExcludeOlder: all}, `Library search${all ? ' (whole library)' : ''}${rec ? ' including recently searched' : ''}`);
+  };
+  $('btnRestart').disabled = busy || bfRun;
+  $('btnRestart').title = bfRun ? 'Waits until the backfill ends' : '';
+  $('btnRestart').onclick = async () => { if (await ask('Restart cross-seed?', '<p>It will be offline for about 10 seconds. Anything it is doing right now (an RSS check or search) starts again later.</p>', 'Restart')) send({kind:'restart'}, 'Restart cross-seed'); };
+
+  // one title
+  const dl = $('libList'); if (dl.children.length !== lib) dl.innerHTML = (C.library||[]).map(x => `<option value="${esc(x.name)}">${x.kind === 'tv' ? 'TV' : 'Film'}</option>`).join('');
+  const pick = () => (C.library||[]).find(x => x.name.toLowerCase() === $('oneTitle').value.trim().toLowerCase());
+  const updOne = () => { const p = pick(); $('btnOne').disabled = !p || busy || !ds.up; $('oneHint').textContent = $('oneTitle').value && !p ? 'Pick a title from the list' : ''; };
+  $('oneTitle').oninput = updOne; updOne();
+  $('btnOne').onclick = () => { const p = pick(); if (p) send({kind:'webhook', path: p.path, ignoreExcludeRecentSearch: $('oneRecent').checked}, `Search for ${p.name}`); };
+
+  // backfill
+  const cur = st.torznab.value.filter(x => x.id);
+  const was = new Set([...document.querySelectorAll('#bfPick input:checked')].map(i => +i.value));
+  $('bfPick').innerHTML = cur.map(x => `<label class="ix"><input type="checkbox" value="${x.id}" ${was.has(x.id) ? 'checked' : ''}><span>${esc(ixName(x.id))}<span class="sub muted">Prowlarr #${x.id}</span></span></label>`).join('');
+  const updBf = () => { const n = document.querySelectorAll('#bfPick input:checked').length, d = Math.max(30, +$('bfDelay').value || 75);
+    $('bfEst').textContent = n ? `${lib} items, one search every ${d} s: about ${(lib*d/3600).toFixed(1)} hours. ${d < 60 ? 'Check your trackers\' API limits: some allow only 100 to 150 calls an hour.' : ''}` : 'Pick one or more indexers.';
+    $('btnBf').disabled = !n || busy || bfRun || !ds.up; };
+  $('bfPick').onchange = updBf; $('bfDelay').oninput = updBf; updBf();
+  $('btnBf').style.display = bfRun ? 'none' : ''; $('btnBfStop').style.display = bfRun ? '' : 'none'; $('btnBfStop').disabled = busy;
+  $('btnBf').onclick = async () => {
+    const ids = [...document.querySelectorAll('#bfPick input:checked')].map(i => +i.value), d = Math.max(30, Math.min(600, +$('bfDelay').value || 75));
+    if (await ask('Start a backfill?', `<p>Searches all ${lib} library items on ${ids.map(i => esc(ixName(i))).join(', ')}, one every ${d} s (about ${(lib*d/3600).toFixed(1)} hours). Settings changes and restarts wait until it ends. Progress shows on the Overview tab.</p>`, 'Start backfill'))
+      send({kind:'backfill', indexers: ids, delay: d, noExcludeOlder: true}, `Backfill on ${ids.map(ixName).join(', ')}`);
+  };
+  $('btnBfStop').onclick = async () => { if (await ask('Stop the backfill?', '<p>Matches it already found stay. cross-seed restarts within a minute to put its indexers back.</p>', 'Stop it', true)) send({kind:'stop-backfill'}, 'Stop the backfill'); };
+
+  // retries
+  const rname = n => { const m = n.replace(/\.torrent$/, '').match(/^\[(\w+)\]\[([^\]]+)\](.*?)(\[[0-9a-f]{6,}\])?$/); return m ? [m[3], m[2]] : [n.replace(/\.torrent$/, ''), ''] };
+  $('retryList').innerHTML = C.retries.map(r => `<li><div class="row"><span>${esc(rname(r.name)[0])}<span class="sub muted">${rname(r.name)[1] ? esc(rname(r.name)[1]) + ' · ' : ''}waiting since ${esc(when(r.mtime))}</span></span><span><button class="link" data-rm="${esc(r.name)}">Remove</button></span></div></li>`).join('') || '<li class="empty">Nothing waiting.</li>';
+  $('retryList').querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
+    if (await ask('Stop retrying this one?', `<p>${esc(b.dataset.rm)}</p><p>The .torrent is moved aside (not deleted), so cross-seed stops retrying it. If it matters, a later search will find it again.</p>`, 'Remove', true))
+      send({kind:'retry-remove', name: b.dataset.rm}, `Remove ${b.dataset.rm} from the retry folder`); });
+
+  // history
+  $('ctlHist').innerHTML = (C.history||[]).slice(0, 25).map(h => `<li><span class="when">${esc(day(h.at))}<br>${esc(clock(h.at))}</span><span class="what">${h.ok === false ? '<span class="tag bad">Failed</span> ' : h.ok ? '<span class="tag ok">Done</span> ' : ''}${esc(h.what || h.kind)}<span class="sub muted">${esc(h.user || '')}${h.result ? ' · ' + esc(h.result) : ''}</span></span></li>`).join('') || '<li class="empty">Nothing run from here yet.</li>';
+}
+
+// ---------------------------------------------------------------- Settings
+const showVal = (f, v) => {
+  if (v === null || v === undefined) return f.off || 'not set';
+  if (f.kind === 'bool') return v ? 'On' : 'Off';
+  if (f.kind === 'pct') return +(v*100).toFixed(2) + '%';
+  if (f.kind === 'mb') return +(v/1048576).toFixed(1) + ' MB';
+  if (f.kind === 'enum') return (f.opts[v] || v).split(':')[0];
+  if (f.kind === 'torznab') return v.map(x => x.id ? ixName(x.id) : x.external).join(', ');
+  if (Array.isArray(v)) return v.length ? v.join(', ') : 'none';
+  return String(v);
+};
+const curVal = k => k in pending ? (pending[k] && pending[k].$default ? C.catalogue[k].default : pending[k]) : C.settings[k].value;
+
+function control(f) {
+  const id = 'f_' + f.k, cat = C.catalogue[f.k] || {}, dv = drafts[f.k];
+  let v = curVal(f.k);
+  if (f.kind === 'ro') { const val = C.settings[f.k].value; return `<div>${esc(Array.isArray(val) ? val.join(', ') || 'none' : val ?? (f.k === 'host' ? '0.0.0.0 (default)' : f.k === 'port' ? '2468 (default)' : 'not set'))}</div>`; }
+  if (f.kind === 'torznab') {
+    const on = new Set(v.filter(x => x.id).map(x => x.id)), pl = C.prowlarr || [];
+    if (!pl.length) return '<div class="muted">Couldn\'t list Prowlarr\'s indexers right now.</div>';
+    return `<div class="ixgrid" id="${id}">` + pl.slice().sort((a,b) => a.name.localeCompare(b.name)).map(p => `<label class="ix"><input type="checkbox" value="${p.id}" ${on.has(p.id) ? 'checked' : ''}><span>${esc(p.name)}<span class="sub muted">#${p.id} · ${esc(p.privacy || '')}${p.enabled ? '' : ' · off in Prowlarr'}</span></span></label>`).join('') + '</div>';
+  }
+  if (f.kind === 'bool') return `<label class="toggle"><input type="checkbox" id="${id}" ${v ? 'checked' : ''}><span class="tr"></span><span>${v ? 'On' : 'Off'}</span></label>`;
+  if (f.kind === 'enum') return `<select id="${id}">${Object.entries(f.opts).map(([o,l]) => `<option value="${o}" ${o === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const offBox = f.off && cat.null !== false ? `<label class="toggle" style="margin-bottom:6px"><input type="checkbox" id="${id}_on" ${v !== null && v !== undefined ? 'checked' : ''}><span class="tr"></span><span>${v !== null && v !== undefined ? 'On' : esc(f.off)}</span></label>` : '';
+  const dis = v === null || v === undefined ? 'disabled' : '';
+  if (f.kind === 'dur') return offBox + `<input type="text" id="${id}" value="${esc(dv ?? v ?? (cat.default || ''))}" list="${id}_dl" ${dis}><datalist id="${id}_dl">${(f.presets||[]).map(p => `<option value="${p}">`).join('')}</datalist>`;
+  if (f.kind === 'int') return offBox + `<input type="number" id="${id}" value="${esc(dv ?? v ?? cat.default ?? '')}" min="${cat.min ?? ''}" max="${cat.max ?? ''}" step="1" ${dis}>`;
+  if (f.kind === 'pct') return offBox + `<input type="number" id="${id}" value="${v === null || v === undefined ? '' : +(v*100).toFixed(2)}" min="${(cat.min||0)*100}" max="${(cat.max||1)*100}" step="0.1" ${dis}>`;
+  if (f.kind === 'mb') return `<input type="number" id="${id}" value="${+(v/1048576).toFixed(1)}" min="0" max="50" step="0.5">`;
+  if (f.kind === 'str') return `<input type="text" id="${id}" value="${esc(dv ?? v)}">`;
+  if (f.kind === 'path') return offBox + `<input type="text" id="${id}" value="${esc(dv ?? v ?? '')}" placeholder="/config/…" ${dis}>`;
+  if (f.kind === 'lines' || f.kind === 'paths') return `<textarea id="${id}" spellcheck="false">${esc(dv ?? (v||[]).join('\n'))}</textarea>`;
+  return '';
+}
+
+function readField(f) {
+  const id = 'f_' + f.k, el = $(id), onEl = $(id + '_on');
+  if (onEl && !onEl.checked) return [null];
+  switch (f.kind) {
+    case 'torznab': { const order = C.settings.torznab.value.filter(x => x.id).map(x => x.id);
+      const ids = [...document.querySelectorAll(`#${id} input:checked`)].map(i => +i.value).sort((a, b) => (order.indexOf(a) + 1 || 999) - (order.indexOf(b) + 1 || 999));
+      return ids.length ? [C.settings.torznab.value.filter(x => !x.id).concat(ids.map(i => ({id:i})))] : [null, 'Pick at least one indexer']; }
+    case 'bool': return [el.checked];
+    case 'enum': return [el.value];
+    case 'dur': { if (!DURRX.test(el.value)) return [null, 'Use a length of time like "30 minutes", "2 days" or "1 week"'];
+      const m = el.value.trim().match(/^([\d.]+)\s*([a-z]+)/i), u = m[2].toLowerCase(), ms = +m[1] * (u.startsWith('ms') || u.startsWith('milli') ? 1 : {s:1e3, m:6e4, h:36e5, d:864e5, w:6048e5, y:31557600e3}[u[0]]);
+      const min = C.catalogue[f.k].min_ms; if (min && ms < min) return [null, `At least ${min >= 864e5 ? min/864e5 + ' day' : min/6e4 + ' minutes'}`];
+      return [el.value.trim()]; }
+    case 'int': { const n = Number(el.value), c = C.catalogue[f.k]; return Number.isInteger(n) && n >= c.min && n <= c.max ? [n] : [null, `A whole number from ${c.min} to ${c.max}`]; }
+    case 'pct': { const n = Number(el.value) / 100, c = C.catalogue[f.k]; return el.value !== '' && n >= c.min && n <= c.max ? [+n.toFixed(4)] : [null, `From ${c.min*100}% to ${c.max*100}%`]; }
+    case 'mb': { const n = Number(el.value); return n >= 0 && n <= 50 ? [Math.round(n * 1048576)] : [null, 'From 0 to 50 MB']; }
+    case 'str': return /^[\w .\-]{1,100}$/.test(el.value) ? [el.value] : [null, 'Letters, numbers, spaces, dots and dashes'];
+    case 'path': return /^\/[^\0]{0,299}$/.test(el.value) && !el.value.includes('..') ? [el.value.trim()] : [null, 'An absolute folder path inside the container'];
+    case 'lines': case 'paths': {
+      const lines = el.value.split('\n').map(x => x.trim()).filter(Boolean);
+      if (f.kind === 'paths' && lines.some(x => !x.startsWith('/') || x.includes('..'))) return [null, 'Absolute folder paths, one per line'];
+      return [lines]; }
+  }
+  return [null];
+}
+
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+function renderSettings() {
+  $('setGroups').innerHTML = FIELDS.map(g => `<div class="grid"><div class="card"><h2>${esc(g.group)}</h2>${g.note ? `<div class="note">${esc(g.note)}</div>` : ''}
+    ${g.keys.map(f => { const s = C.settings[f.k], cat = C.catalogue[f.k] || {};
+      return `<div class="field ${f.k in pending ? 'dirty' : ''} ${f.kind === 'torznab' ? 'wide' : ''}" data-k="${f.k}"><div><div class="fl">${esc(f.label)}</div>${f.d ? `<div class="fd">${f.d}</div>` : ''}
+        ${f.kind !== 'ro' && f.kind !== 'torznab' ? `<div class="fh"><span>${s.set ? 'Set in config.js' : 'Using cross-seed\'s default'}${'default' in cat ? ' · default ' + esc(showVal(f, cat.default)) : ''}</span>${s.set && !(f.k in pending) ? `<button class="link" data-def="${f.k}">Use default</button>` : ''}${f.k in pending ? `<button class="link" data-undo="${f.k}">Undo</button>` : ''}</div>` : f.k in pending ? `<div class="fh"><button class="link" data-undo="${f.k}">Undo</button></div>` : ''}</div>
+        <div>${control(f)}<div class="err" id="e_${f.k}"></div></div></div>`; }).join('')}</div></div>`).join('');
+  if (C.unknown_keys && C.unknown_keys.length) $('setGroups').innerHTML += `<div class="grid"><div class="card"><div class="note">config.js also has: ${C.unknown_keys.map(esc).join(', ')}. The dashboard leaves these as they are.</div></div></div>`;
+  // wire up
+  ALLF.forEach(f => {
+    if (f.kind === 'ro') return;
+    const row = document.querySelector(`.field[data-k="${f.k}"]`);
+    row.addEventListener('change', () => onEdit(f)); row.addEventListener('input', e => { if (e.target.type === 'text' || e.target.tagName === 'TEXTAREA' || e.target.type === 'number') onEdit(f, true); });
+  });
+  Object.entries(errs).forEach(([k, e]) => { const el = $('e_' + k); if (el) el.textContent = e; const i = $('f_' + k); if (i && i.classList) i.classList.add('bad'); });
+  document.querySelectorAll('[data-def]').forEach(b => b.onclick = () => { pending[b.dataset.def] = {$default: true}; renderSettings(); });
+  document.querySelectorAll('[data-undo]').forEach(b => b.onclick = () => { delete pending[b.dataset.undo]; delete drafts[b.dataset.undo]; delete errs[b.dataset.undo]; renderSettings(); });
+  updSaveBar();
+}
+
+function onEdit(f, typing) {
+  const [v, err] = readField(f), errEl = $('e_' + f.k), raw = $('f_' + f.k);
+  errEl.textContent = err || '';
+  if (err) { errs[f.k] = err; if (raw && 'value' in raw) drafts[f.k] = raw.value; } else { delete errs[f.k]; delete drafts[f.k]; }
+  const el = $('f_' + f.k); if (el && el.classList) el.classList.toggle('bad', !!err);
+  const onEl = $('f_' + f.k + '_on'); if (onEl) { onEl.nextElementSibling.nextElementSibling.textContent = onEl.checked ? 'On' : f.off; if (el) el.disabled = !onEl.checked; if (onEl.checked && v === null && !err) return; }
+  if (f.kind === 'bool') el.nextElementSibling.nextElementSibling.textContent = el.checked ? 'On' : 'Off';
+  if (err) return;
+  if (same(v, C.settings[f.k].value)) delete pending[f.k]; else pending[f.k] = v;
+  const row = document.querySelector(`.field[data-k="${f.k}"]`); row.classList.toggle('dirty', f.k in pending);
+  updSaveBar();
+  if (!typing) renderSettings();
+}
+
+$('btnDiscard').onclick = () => { pending = {}; drafts = {}; errs = {}; renderSettings(); };
+$('btnReview').onclick = async () => {
+  const items = Object.entries(pending).map(([k, v]) => { const f = ALLF.find(x => x.k === k);
+    const nv = v && v.$default ? `default (${showVal(f, C.catalogue[k].default)})` : showVal(f, v);
+    return `<li><b>${esc(f.label)}</b><br><del>${esc(showVal(f, C.settings[k].value))}</del> → <ins>${esc(nv)}</ins></li>`; }).join('');
+  const ok = await ask('Apply these changes?', `<ul class="diff">${items}</ul><p class="note" style="margin-top:12px">cross-seed restarts to load them (about 10 seconds). If it rejects them, the old settings go straight back and you'll see why. A backup of config.js is kept either way.</p>`, 'Apply and restart');
+  if (!ok) return;
+  const changes = {};
+  for (const [k, v] of Object.entries(pending)) changes[k] = k === 'torznab' && Array.isArray(v) ? v.filter(x => x.id).map(x => x.id) : v;
+  send({kind:'settings', rev: C.rev, changes}, 'Change ' + Object.keys(changes).map(k => ALLF.find(x => x.k === k).label).join(', '));
+};
+addEventListener('beforeunload', e => { if (Object.keys(pending).length) { e.preventDefault(); e.returnValue = ''; } });
+
+load(); setInterval(load, 60000);
+</script>
+</body>
+</html>
