@@ -30,9 +30,8 @@ def _h(s): return hashlib.sha1(s.encode()).hexdigest()
 
 def _setup():
     global _ready, TORRENTS
-    d = tempfile.mkdtemp(prefix="xsdash-demo-")
-    os.makedirs(os.path.join(d, "logs"))
-    app.STATE_DIR = d
+    d = app.STATE_DIR    # app.py already points this at a temp folder in demo mode (it also holds the sign-in key)
+    os.makedirs(os.path.join(d, "logs"), exist_ok=True)
     app.STATE = os.path.join(d, "crossseed-dash.db")
     app.CS_DB = os.path.join(d, "cross-seed.db")
     app.LOGS = os.path.join(d, "logs")
