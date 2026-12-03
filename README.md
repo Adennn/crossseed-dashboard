@@ -57,6 +57,25 @@ Upload history builds up from the first snapshot, so the "last 7 days" numbers a
 
 **cross-seed links into a folder?** If you use `linkDirs`, add `LINK_DIRS` (as qBittorrent sees the path, e.g. `/data/cross-seed`) so the Torrents tab shows which indexer each cross-seed came from.
 
+### Portainer
+
+1. **Stacks → Add stack**, name it `crossseed-dash`, choose **Web editor**.
+2. Paste the contents of [`portainer-stack.yml`](portainer-stack.yml).
+3. Under **Environment variables**, switch to **Advanced mode** and paste, with your own values:
+   ```
+   QB_URL=http://192.168.1.10:8080
+   QB_USER=admin
+   QB_PASS=your-qbittorrent-password
+   DASH_PASSWORD=pick-a-password
+   CROSSSEED_CONFIG=/path/to/cross-seed/config
+   ```
+   Optional: `PORT` (default 8095), `LINK_DIRS`, `TZ`.
+4. **Deploy the stack**, then open `http://<your-server>:8095`.
+
+If a required value is missing, Portainer refuses to deploy and names it. Passwords stay in Portainer's stack variables rather than in the YAML. Or choose **Repository** instead of Web editor, with URL `https://github.com/Adennn/crossseed-dashboard` and compose path `portainer-stack.yml`, and Portainer can pull updates to the file for you.
+
+To update: open the stack and choose **Update the stack** with **Re-pull image** on.
+
 ### Try it first with demo data
 
 ```bash

@@ -1,0 +1,44 @@
+# Cross-seed dashboard for Portainer: https://github.com/Adennn/crossseed-dashboard
+#
+# Portainer > Stacks > Add stack > Web editor: paste this whole file.
+# Then under "Environment variables" add (Advanced mode lets you paste them as lines):
+#   QB_URL=http://192.168.1.10:8080                 (qBittorrent's Web UI: server IP and port)
+#   QB_USER=admin
+#   QB_PASS=your-qbittorrent-password
+#   DASH_PASSWORD=pick-a-password
+#   CROSSSEED_CONFIG=/path/to/cross-seed/config      (the folder with cross-seed.db and logs/)
+# Deploy, then open http://<your-server>:8095
+
+services:
+  crossseed-dash:
+    image: ghcr.io/adennn/crossseed-dashboard:latest
+    container_name: crossseed-dash
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8095}:8095"
+    environment:
+      QB_URL: ${QB_URL:?set QB_URL to qBittorrent's Web UI address}
+      QB_USER: ${QB_USER:-admin}
+      QB_PASS: ${QB_PASS:?set QB_PASS in the stack's environment variables}
+      DASH_PASSWORD: ${DASH_PASSWORD:?set DASH_PASSWORD in the stack's environment variables}
+      LINK_DIRS: ${LINK_DIRS:-}
+      TZ: ${TZ:-Etc/UTC}
+    volumes:
+      - ${CROSSSEED_CONFIG:?set CROSSSEED_CONFIG to cross-seed's config folder}:/cross-seed:ro
+      - dash-state:/state
+    user: "1001:1001"
+    read_only: true
+    tmpfs: ["/tmp:size=16m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # qBittorrent in a Docker network (e.g. behind gluetun)? Uncomment these lines, set the network's
+    # name, and use the container name in QB_URL instead, e.g. http://gluetun:8080
+    # networks: [arr]
+#
+# networks:
+#   arr:
+#     name: your-network-name
+#     external: true
+
+volumes:
+  dash-state:
