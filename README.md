@@ -49,6 +49,8 @@ You need Docker, qBittorrent, and cross-seed (v6) with its config folder somewhe
    ```
 4. Open `http://<your-server>:8095` and sign in.
 
+If something isn't right (qBittorrent unreachable, wrong login, cross-seed's folder not mounted, no cross-seeds found), the page says so at the top in plain English, with what to change.
+
 Upload history builds up from the first snapshot, so the "last 7 days" numbers are complete after a week. Set up tracker names and seeding rules on the **Trackers** tab.
 
 **Updating:** `docker compose pull && docker compose up -d`. Images are published for amd64 and arm64 (Raspberry Pi 4/5, Apple silicon) as `ghcr.io/adennn/crossseed-dashboard`, tagged `latest`, each version (e.g. `1.2.0`) and `edge` (the main branch).
@@ -75,6 +77,10 @@ Upload history builds up from the first snapshot, so the "last 7 days" numbers a
 If a required value is missing, Portainer refuses to deploy and names it. Passwords stay in Portainer's stack variables rather than in the YAML. Or choose **Repository** instead of Web editor, with URL `https://github.com/Adennn/crossseed-dashboard` and compose path `portainer-stack.yml`, and Portainer can pull updates to the file for you.
 
 To update: open the stack and choose **Update the stack** with **Re-pull image** on.
+
+### Unraid
+
+Add the template from **Docker → Add Container → Template repositories** with `https://github.com/Adennn/crossseed-dashboard`, or save [`unraid/crossseed-dashboard.xml`](unraid/crossseed-dashboard.xml) to `/boot/config/plugins/dockerMan/templates-user/` and pick **crossseed-dashboard** under Add Container. Fill in qBittorrent's address and password, cross-seed's appdata folder and a dashboard password. It runs as `nobody:users` (99:100) like other Unraid containers.
 
 ### Try it first with demo data
 
@@ -120,6 +126,18 @@ With none of these, the dashboard still runs (read-only) and prints a warning at
    OIDC_NAME: Authentik                 # optional: the button says "Sign in with Authentik"
    ```
 3. Open the dashboard and choose **Sign in with …**.
+
+<img src="screenshots/login-oidc.jpg" width="420" alt="Login page with a Sign in with Authentik button above the password box">
+
+**Authentik, step by step:**
+
+1. **Applications → Applications → Create with provider.** Give it a name and a slug, for example `crossseed`.
+2. Provider type **OAuth2/OpenID Connect**, client type **Confidential**, and the default authorisation flow.
+3. **Redirect URIs:** `Strict`, `https://crossseed.example.com/oidc/callback`. Keep the default scopes (openid, email, profile).
+4. Save. Optionally, under the application's **Policy / Group / User Bindings**, add the users or groups who may sign in.
+5. Open the provider. Copy **OpenID Configuration Issuer** to `OIDC_ISSUER`, and **Client ID** and **Client Secret** (under Edit) to the dashboard.
+
+![Authentik provider page: copy the OpenID Configuration Issuer and the Client ID](screenshots/authentik-provider.jpg)
 
 Who gets in: everyone your provider lets through. Limit it there (for example Authentik's application bindings), or set `OIDC_ALLOWED_USERS` (user names or emails) and/or `OIDC_ALLOWED_GROUPS` (needs a `groups` claim).
 
@@ -230,6 +248,10 @@ Prefer cron on the host instead of a sidecar? Run the helper there with the same
 ## Not affiliated
 
 This is a community project. It isn't part of cross-seed, qBittorrent or Prowlarr.
+
+## Changes
+
+See [CHANGELOG.md](CHANGELOG.md).
 
 ## Licence
 

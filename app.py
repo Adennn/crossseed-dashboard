@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.3.2"
+VERSION = "1.4.0"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -468,6 +468,47 @@ def build():
     }
 
 
+# ---------------------------------------------------------------- setup check: plain-English problems and fixes
+def setup_check(b):
+    out, errs = [], b.get("errors") or {}
+    add = lambda level, title, fix, detail="": out.append({"level": level, "title": title, "fix": fix, "detail": detail})
+    q = errs.get("qbittorrent")
+    if q:
+        low = q.lower()
+        if "refused" in low:
+            add("bad", "Can't reach qBittorrent at %s" % QB, "Check QB_URL. The port is qBittorrent's Web UI port (often 8080). If qBittorrent runs behind a VPN container such as gluetun, use that container's name and port.", q)
+        elif any(x in low for x in ("name or service", "nodename", "name resolution", "gaierror", "not known")):
+            add("bad", "The address in QB_URL (%s) doesn't resolve" % QB, "Put the dashboard on the same Docker network as qBittorrent (networks: in the compose file), or use the server's IP address instead of a name.", q)
+        elif "login failed" in low or "403" in low or "401" in low:
+            add("bad", "qBittorrent rejected the login", "Check QB_USER and QB_PASS. After several wrong passwords qBittorrent bans the address for a while, so wait an hour or restart qBittorrent after fixing it.", q)
+        elif "timed out" in low or "timeout" in low:
+            add("bad", "qBittorrent didn't answer at %s" % QB, "Check QB_URL and that qBittorrent is running. A firewall can also cause this.", q)
+        else:
+            add("bad", "Couldn't read from qBittorrent at %s" % QB, "Check QB_URL, QB_USER and QB_PASS.", q)
+    if not os.path.isdir(CS_DIR):
+        add("bad", "Nothing is mounted at %s" % CS_DIR, "Mount cross-seed's config folder (the one with cross-seed.db and logs/) there, read-only.")
+    elif not os.path.exists(CS_DB):
+        add("bad", "cross-seed.db isn't in the mounted folder", "Mount the folder that holds cross-seed.db (cross-seed's /config folder), not a folder above or below it.")
+    elif errs.get("crossseed"):
+        c = errs["crossseed"]
+        if "unable to open" in c.lower() or "permission" in c.lower():
+            add("bad", "Can't read cross-seed.db", "The dashboard runs as user 1001 and needs read access to cross-seed.db and its folder. cross-seed normally leaves them readable; check the permissions, or change user: in the compose file.", c)
+        else:
+            add("bad", "Couldn't read cross-seed.db", "Make sure you're on cross-seed v6. If cross-seed is mid-update, this clears up by itself.", c)
+    elif not os.path.isdir(LOGS):
+        add("tip", "No cross-seed logs found", "The Activity tab reads cross-seed's logs/ folder, which should sit next to cross-seed.db. It appears once cross-seed has run.")
+    if errs.get("state"):
+        add("bad", "Can't save to %s" % STATE_DIR, "The dashboard needs a writable volume there for its upload history (dash-state in the example compose file).", errs["state"])
+    t = b.get("totals")
+    if t and not t["xs"]["n"] and t["other"]["n"]:
+        add("warn", "No cross-seeds found in qBittorrent yet", "A torrent counts when it has one of these tags: %s, a category starting with \"%s\", or a save path in LINK_DIRS (%s). If cross-seed is set up differently, change XSEED_TAGS, XSEED_CATEGORY_PREFIX or LINK_DIRS." % (", ".join(sorted(XS_TAGS)) or "none", XS_CAT, ", ".join(LINK_DIRS) or "not set"))
+    if AUTH_MODE == "none" and not DEMO:
+        add("warn", "No sign-in is set up", "Anyone who can open this page sees your torrents. Set DASH_PASSWORD, or sign in with your identity provider (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET).")
+    if t and not RULES and not PRETTY:
+        add("tip", "Tell the dashboard about your trackers", "Add names, seeding rules and ratio floors under Trackers → Tracker settings, so it can show which cross-seeds are safe to remove.")
+    return out
+
+
 cache = {"t": 0, "v": None}
 clock = threading.Lock()
 
@@ -475,7 +516,9 @@ clock = threading.Lock()
 def data():
     with clock:
         if cache["v"] is None or time.time() - cache["t"] > CACHE_FOR:
-            cache["v"] = json.dumps(demo.build() if DEMO else build()).encode(); cache["t"] = time.time()
+            b = demo.build() if DEMO else build()
+            b["setup"] = setup_check(b)
+            cache["v"] = json.dumps(b).encode(); cache["t"] = time.time()
         return cache["v"]
 
 

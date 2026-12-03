@@ -400,7 +400,9 @@ async function load() {
 }
 
 function render() {
-  $('errs').innerHTML = Object.entries(D.errors||{}).map(([k,v]) => `<div class="err"><b>${esc(k)}</b>: ${esc(v)}</div>`).join('');
+  const setup = D.setup || [];
+  $('errs').innerHTML = setup.map(x => `<div class="banner ${x.level === 'tip' ? '' : x.level}"><b>${esc(x.title)}.</b> ${esc(x.fix)}${x.detail ? `<details style="margin-top:4px;font-size:13px"><summary class="muted" style="cursor:pointer">Details</summary><code>${esc(x.detail)}</code></details>` : ''}</div>`).join('')
+    + (setup.some(x => x.level === 'bad') ? '' : Object.entries(D.errors||{}).map(([k,v]) => `<div class="err"><b>${esc(k)}</b>: ${esc(v)}</div>`).join(''));
   if (!D.totals) return;
   colour = {}; D.trackers.filter(t => t.xs_n).forEach((t,i) => colour[t.tracker] = COLOURS[Math.min(i, COLOURS.length-1)]);
   header(); alerts(); tiles(); backfill(); drawChart(); nowAndTop(); feed();
