@@ -916,6 +916,7 @@ const curVal = k => k in pending ? (pending[k] && pending[k].$default ? C.catalo
 function control(f) {
   const id = 'f_' + f.k, cat = C.catalogue[f.k] || {}, dv = drafts[f.k];
   let v = curVal(f.k);
+  if (C.settings[f.k] && C.settings[f.k].locked && f.kind !== 'ro') return `<div class="muted">${esc(C.settings[f.k].value)}</div>`;
   if (f.kind === 'ro') { const val = C.settings[f.k].value; return `<div>${esc(Array.isArray(val) ? val.join(', ') || 'none' : val ?? (f.k === 'host' ? '0.0.0.0 (default)' : f.k === 'port' ? '2468 (default)' : 'not set'))}</div>`; }
   if (f.kind === 'torznab') {
     const on = new Set(v.filter(x => x.id).map(x => x.id)), pl = C.prowlarr || [];
