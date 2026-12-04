@@ -1,1 +1,8 @@
 blank_issues_enabled: true
+contact_links:
+  - name: Report a security problem privately
+    url: https://github.com/Adennn/crossseed-dashboard/security/advisories/new
+    about: Please don't open a public issue for security problems. See SECURITY.md.
+  - name: Help with cross-seed itself
+    url: https://www.cross-seed.org/
+    about: Questions about cross-seed's own setup and matching belong with the cross-seed project.

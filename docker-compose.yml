@@ -17,7 +17,7 @@ services:
       QB_URL: http://qbittorrent:8080          # CHANGE ME: qBittorrent's Web UI address (its container name, or IP:port)
       QB_USER: admin
       QB_PASS: adminadmin                      # CHANGE ME: your qBittorrent password
-      DASH_PASSWORD: pick-a-password           # the dashboard's own sign-in password
+      DASH_PASSWORD: pick-a-password           # pick your own: the dashboard's sign-in password
       # Behind a reverse proxy? Its IP, CIDR or container name, so wrong passwords lock out only that visitor:
       # TRUSTED_PROXIES: traefik
       # Or sign in with Authentik, Authelia, Pocket ID, Keycloak... (see "Sign in with your identity provider" in the README):

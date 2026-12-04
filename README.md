@@ -42,7 +42,7 @@ You need Docker, qBittorrent, and cross-seed (v6) with its config folder somewhe
    mkdir crossseed-dashboard && cd crossseed-dashboard
    curl -fsSLO https://raw.githubusercontent.com/Adennn/crossseed-dashboard/main/docker-compose.yml
    ```
-2. Open `docker-compose.yml` and change the three lines marked `CHANGE ME`: qBittorrent's address, its password, and the path to cross-seed's config folder (the one with `cross-seed.db` and `logs/`). Pick a `DASH_PASSWORD` too.
+2. Open `docker-compose.yml` and change the three lines marked `CHANGE ME`: qBittorrent's address, its password, and the path to cross-seed's config folder (the one with `cross-seed.db` and `logs/`). Change `DASH_PASSWORD` to a password of your own too: the page warns you if it's still the example one.
 3. Start it:
    ```bash
    docker compose up -d
@@ -251,9 +251,15 @@ Prefer cron on the host instead of a sidecar? Run the helper there with the same
 
 ## Security notes
 
-- The dashboard runs as uid 1001 with a read-only root filesystem, no capabilities and `no-new-privileges`. Run it as a different user from cross-seed so it can't read `config.js` (cross-seed keeps that file at mode 600).
+- The dashboard runs as uid 1001 (99 with the Unraid template) with a read-only root filesystem, no capabilities and `no-new-privileges`. Run it as a different user from cross-seed so it can't read `config.js` (cross-seed keeps that file at mode 600).
 - Changes need a sign-in, a same-origin `Origin`, a custom `X-Requested-With` header and a JSON body (CSRF protection).
 - The page loads the Fredoka font from Google Fonts. Remove the three `fonts.googleapis.com` / `fonts.gstatic.com` lines from `index.html` and `login.html` if you'd rather not; it falls back to the system font.
+
+Found a security problem? Please report it privately, not in a public issue. See [SECURITY.md](SECURITY.md).
+
+## Bugs and ideas
+
+[Open an issue](https://github.com/Adennn/crossseed-dashboard/issues/new/choose) for a bug or an idea. For bugs, the messages at the top of the page and the container log (`docker logs crossseed-dash`) help most. Please leave out passwords, API keys, passkeys and tracker URLs.
 
 ## Not affiliated
 
