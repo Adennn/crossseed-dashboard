@@ -1,0 +1,31 @@
+name: Feature idea
+description: Suggest something the dashboard could show or do
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Please **don't paste passwords, API keys, passkeys or tracker URLs**, and use made-up names in examples.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to know or do?
+      description: The question you're trying to answer or the job you're trying to get done, for example "I can't tell which tracker a cross-seed was found on".
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could the dashboard help?
+      description: What you'd like to see, and where (which tab). A rough sketch or screenshot is welcome.
+  - type: textarea
+    id: today
+    attributes:
+      label: How do you handle it today?
+      description: Any workaround you use now, such as a script, cross-seed's logs or qBittorrent's own pages.
+  - type: dropdown
+    id: client
+    attributes:
+      label: Torrent client
+      description: The dashboard only supports qBittorrent today. Other clients are on the ideas list.
+      options: [qBittorrent, Transmission, Deluge, rTorrent, Other]

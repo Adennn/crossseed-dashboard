@@ -106,6 +106,14 @@ class EmptyAndBroken(unittest.TestCase):
                 finally: app.close()
         finally: qb.close()
 
+    def test_example_password_flagged(self):
+        app = App({"QB_URL": "http://127.0.0.1:9", "DASH_PASSWORD": "pick-a-password", "CROSSSEED_CONFIG_DIR": "/nonexistent"})
+        try:
+            self.assertEqual(app.login("pick-a-password")[0], 200)   # still works, but the page says to change it
+            bad = [x["title"] for x in data_ok(app)["setup"] if x["level"] == "bad"]
+            self.assertTrue(any("example one" in t for t in bad), bad)
+        finally: app.close()
+
     def test_corrupt_db_reports_not_crashes(self):
         cs = crossseed_dir()
         with open(os.path.join(cs, "cross-seed.db"), "wb") as f: f.write(b"this is not sqlite" * 100)

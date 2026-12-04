@@ -547,6 +547,8 @@ def setup_check(b):
     t = b.get("totals")
     if t and not t["xs"]["n"] and t["other"]["n"]:
         add("warn", "No cross-seeds found in qBittorrent yet", "A torrent counts when it has one of these tags: %s, a category starting with \"%s\", or a save path in LINK_DIRS (%s). If cross-seed is set up differently, change XSEED_TAGS, XSEED_CATEGORY_PREFIX or LINK_DIRS." % (", ".join(sorted(XS_TAGS)) or "none", XS_CAT, ", ".join(LINK_DIRS) or "not set"))
+    if PASSWORD in EXAMPLE_PASSWORDS and not DEMO:
+        add("bad", "The dashboard password is still the example one", "DASH_PASSWORD is \"%s\", copied from the example compose file, so anyone who has read it can sign in. Change it to a password of your own and restart the container." % PASSWORD)
     if AUTH_MODE == "none" and not DEMO:
         add("warn", "No sign-in is set up", "Anyone who can open this page sees your torrents. Set DASH_PASSWORD, or sign in with your identity provider (OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET).")
     if t and not RULES and not PRETTY:
@@ -582,6 +584,7 @@ def _secret_env(name):
 
 
 PASSWORD = _secret_env("DASH_PASSWORD")
+EXAMPLE_PASSWORDS = {"pick-a-password"}   # the placeholder in the example compose and Portainer files: anyone can look it up
 OIDC_ISSUER = E("OIDC_ISSUER", "").rstrip("/")
 OIDC_CLIENT_ID = E("OIDC_CLIENT_ID", "")
 OIDC_SECRET = _secret_env("OIDC_CLIENT_SECRET")
@@ -1116,6 +1119,8 @@ if __name__ == "__main__":
                                                     "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
     if PASSWORD and TRUSTED:
         print("password lockout: visitor address read from X-Forwarded-For on requests from %s" % ", ".join(TRUSTED), flush=True)
+    if PASSWORD in EXAMPLE_PASSWORDS and not DEMO:
+        print("WARNING: DASH_PASSWORD is still the example password from the compose file. Change it to your own.", flush=True)
     if AUTH_MODE == "none" and not DEMO:
         print("WARNING: no sign-in is configured. Anyone who can reach port %d sees your torrent list. Set DASH_PASSWORD, "
               "OIDC_ISSUER + OIDC_CLIENT_ID + OIDC_CLIENT_SECRET, or AUTH_HEADER + TRUSTED_PROXIES." % PORT, flush=True)
