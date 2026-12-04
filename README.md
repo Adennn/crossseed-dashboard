@@ -103,13 +103,21 @@ Then use `image: crossseed-dashboard:local` in the compose file. Without Docker:
 
 The page lists your torrents and trackers, so don't leave it open. Pick one or more:
 
-- **Password:** set `DASH_PASSWORD` (or `DASH_PASSWORD_FILE` for Docker secrets). One shared password; five wrong tries locks out an address for 5 minutes.
+- **Password:** set `DASH_PASSWORD` (or `DASH_PASSWORD_FILE` for Docker secrets). One shared password; five wrong tries locks out an address for 5 minutes. Behind a reverse proxy, also set `TRUSTED_PROXIES` (see [Behind a reverse proxy](#behind-a-reverse-proxy)), otherwise everyone shares the proxy's address and one person's typos lock out everybody.
 - **Your identity provider (OpenID Connect):** a "Sign in with …" button for Authentik, Authelia, Pocket ID, Keycloak, Zitadel and others. No reverse-proxy setup needed. See below.
 - **Your reverse proxy's forward auth:** if you already protect apps this way, set `AUTH_HEADER` to the header that carries the user name (for example `Remote-User` or `X-authentik-username`) and `TRUSTED_PROXIES` to the proxy's IP, hostname or CIDR. Requests from anywhere else, or without the header, are refused. Make sure the proxy strips that header from incoming requests.
 
 Password and OIDC can be used together; the login page then shows both. Sessions last `SESSION_DAYS` (30). Behind HTTPS, set `COOKIE_SECURE=1` unless your proxy sends `X-Forwarded-Proto`.
 
 With none of these, the dashboard still runs (read-only) and prints a warning at start-up, and the Settings and Tasks tabs stay off.
+
+#### Behind a reverse proxy
+
+Set `TRUSTED_PROXIES` to your reverse proxy's address: an IP, a CIDR range or a hostname such as the proxy's container name (for example `traefik`, `172.18.0.0/16` or `10.0.0.2, 10.0.0.3`). Comma separated.
+
+For requests that come from one of those addresses, the password lockout counts the visitor's own address from the `X-Forwarded-For` header instead of the proxy's. Traefik, Caddy, nginx (with `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`), Nginx Proxy Manager and SWAG all send it. The dashboard reads the header from the right and takes the first address that isn't one of your proxies, so a visitor can't dodge the lockout by sending a made-up header of their own. If there's more than one proxy in the chain (for example a CDN in front of your own proxy), list all of them.
+
+Requests from anywhere else are counted by their own address, and the header is ignored. Without `TRUSTED_PROXIES`, the header is always ignored. The same setting is used by forward-auth sign-in above.
 
 #### Sign in with your identity provider (OIDC)
 
@@ -189,7 +197,8 @@ Rules change; check each tracker's own rules page.
 |---|---|---|
 | `QB_URL`, `QB_USER`, `QB_PASS` | `http://qbittorrent:8080` | qBittorrent Web UI |
 | `DASH_PASSWORD`, `DASH_PASSWORD_FILE` | | Built-in login |
-| `AUTH_HEADER`, `TRUSTED_PROXIES` | | Forward-auth sign-in |
+| `AUTH_HEADER` | | Forward-auth sign-in (with `TRUSTED_PROXIES`) |
+| `TRUSTED_PROXIES` | | Your reverse proxy's IP, CIDR or hostname (comma separated). The password lockout then reads the visitor's address from `X-Forwarded-For`; also needed for forward-auth sign-in |
 | `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` (`_FILE`) | | OpenID Connect sign-in |
 | `OIDC_NAME` | `your identity provider` | Text on the sign-in button |
 | `OIDC_ALLOWED_USERS`, `OIDC_ALLOWED_GROUPS` | | Limit who can sign in (comma separated) |
