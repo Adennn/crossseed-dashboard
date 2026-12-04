@@ -1,12 +1,10 @@
 # Changelog
 
-## Unreleased
-- Fixed: cross-seed warnings about the same file were merged into one when the file name was long, so the alert's label came from whichever warning happened first. A leftover .torrent that cross-seed retried every hour showed as "still incomplete" on every retry. Warnings are now grouped by file and reason, so each reason gets its own alert.
-- New "Leftover .torrent" alert for cross-seed's "missing metadata from filename" retries: it's harmless, and the retries stop once you delete that .torrent from cross-seed's `cross-seeds` folder. Like the "Waiting to inject" alert, it goes away 24 hours after the last retry.
-
 ## 1.5.3
 - Fixed: behind a reverse proxy every visitor shared the proxy's address, so five wrong passwords locked everyone out of the password login for 5 minutes. Set `TRUSTED_PROXIES` to your proxy's IP, CIDR or container name and the lockout counts each visitor's own address from `X-Forwarded-For`. The header is only read on requests from those addresses, right to left, so visitors can't fake their way past it. Without `TRUSTED_PROXIES` nothing changes.
 - Old lockout entries are cleared out when there are many, so they can't fill memory.
+- Fixed: cross-seed warnings about the same file were merged into one when the file name was long, so the alert's label came from whichever warning happened first. A leftover .torrent that cross-seed retried every hour showed as "still incomplete" on every retry. Warnings are now grouped by file and reason, so each reason gets its own alert.
+- New "Leftover .torrent" alert for cross-seed's "missing metadata from filename" retries: it's harmless, and the retries stop once you delete that .torrent from cross-seed's `cross-seeds` folder. Like the "Waiting to inject" alert, it goes away 24 hours after the last retry.
 
 ## 1.5.2
 - The Settings and Tasks helper has its own health check (`crossseed-ctl.py --health`). Before, it inherited the dashboard's web check and always showed as unhealthy. Add the `healthcheck:` lines to your compose file if you run the helper.
