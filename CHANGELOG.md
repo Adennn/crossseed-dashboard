@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+- The page and the container log now warn if `DASH_PASSWORD` is still `pick-a-password` from the example compose file.
+- Security policy (report problems privately), a feature idea form for issues, and Dependabot to keep GitHub Actions and the Python base image up to date.
+
 ## 1.5.3
 - Fixed: behind a reverse proxy every visitor shared the proxy's address, so five wrong passwords locked everyone out of the password login for 5 minutes. Set `TRUSTED_PROXIES` to your proxy's IP, CIDR or container name and the lockout counts each visitor's own address from `X-Forwarded-For`. The header is only read on requests from those addresses, right to left, so visitors can't fake their way past it. Without `TRUSTED_PROXIES` nothing changes.
 - Old lockout entries are cleared out when there are many, so they can't fill memory.
