@@ -91,8 +91,9 @@ def crossseed_dir(names=("Film.2001.1080p",), indexers=("Alpha (cross-seed)",), 
     c.commit(); c.close()
     day = time.strftime("%Y-%m-%d", time.gmtime())
     with open(os.path.join(d, "logs", "info.%s.log" % day), "w") as f:
-        for lvl, msg in log_lines:
-            f.write("%s %s: %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), lvl, msg))
+        for line in log_lines:                 # (level, message) or (seconds ago, level, message)
+            ago, lvl, msg = line if len(line) == 3 else (0, *line)
+            f.write("%s %s: %s\n" % (time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(time.time() - ago)), lvl, msg))
     if backfill:
         with open(os.path.join(d, "logs", "test-backfill-1.log"), "w") as f: f.write(backfill)
     return d

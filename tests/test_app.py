@@ -82,6 +82,38 @@ class ReadOnlyData(unittest.TestCase):
         self.assertEqual(h.get("X-Content-Type-Options"), "nosniff")
 
 
+class InjectRetryWarnings(unittest.TestCase):
+    """cross-seed's hourly "Will not delete <file>.torrent: <reason>" retries are grouped by file and reason."""
+
+    LONG = ("Some.Very.Long.Film.Title.With.Many.Words.In.It.2001.Remastered.Extended.Directors.Cut"
+            ".1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP[0123abcd...]")
+    PATH = "/config/cross-seeds/" + LONG + ".torrent"
+
+    @classmethod
+    def setUpClass(cls):
+        lines = [(10 * 3600, "warn", "[inject] Will not delete %s: torrent is incomplete" % cls.PATH)]
+        lines += [(h * 3600, "warn", "[inject] Will not delete %s: missing metadata from filename" % cls.PATH) for h in range(9, 0, -1)]
+        cls.qb = FakeQB([torrent("Film.2001", "alpha.example", xs=True)])
+        cls.cs = crossseed_dir(log_lines=lines)
+        cls.app = App({"QB_URL": cls.qb.url, "QB_USER": "admin", "QB_PASS": "secretpw", "CROSSSEED_CONFIG_DIR": cls.cs,
+                       "DASH_PASSWORD": "pw-123456"})
+        assert cls.app.login("pw-123456")[0] == 200
+
+    @classmethod
+    def tearDownClass(cls): cls.app.close(); cls.qb.close()
+
+    def test_long_file_name_keeps_reasons_apart(self):
+        w = [x for x in data_ok(self.app)["activity"]["warnings"] if x.get("file") == self.LONG]
+        by_kind = {x["kind"]: x for x in w}
+        self.assertEqual(len(w), 2, w)
+        self.assertEqual(set(by_kind), {"incomplete", "leftover"})
+        self.assertEqual(by_kind["incomplete"]["n"], 1)
+        self.assertEqual(by_kind["leftover"]["n"], 9)
+        self.assertGreater(by_kind["leftover"]["last"], by_kind["incomplete"]["last"])
+        self.assertTrue(by_kind["leftover"]["msg"].endswith("missing metadata from filename"))
+        self.assertTrue(by_kind["incomplete"]["msg"].endswith("torrent is incomplete"))
+
+
 class EmptyAndBroken(unittest.TestCase):
     def test_empty_qbittorrent_and_empty_db(self):
         qb = FakeQB([]); cs = crossseed_dir(names=[], indexers=[], hosts=["x.example"])

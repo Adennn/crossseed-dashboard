@@ -434,9 +434,11 @@ function alerts() {
   if (rl.length) a.push(['', `<b>Rate limited:</b> ${rl.map(i => esc(PRETTY_IDX(i.name))).join(', ')}. cross-seed waits and tries again by itself.`]);
   const bad = D.search.indexers.filter(i => i.status && i.status !== 'RATE_LIMITED');
   if (bad.length) a.push(['bad', `<b>Indexer problem:</b> ${bad.map(i => `${esc(PRETTY_IDX(i.name))} (${esc(i.status.toLowerCase().replace(/_/g,' '))})`).join(', ')}.`]);
-  const stuck = (D.activity.warnings||[]).filter(w => /Will not delete .*incomplete/.test(w.msg) && now - w.last < 86400);
-  stuck.forEach(w => { const m = w.msg.match(/cross-seeds\/(.+?)\.torrent/);
-    a.push(['info', `<b>Waiting to inject:</b> ${esc(m ? m[1] : 'a torrent')} is still incomplete in qBittorrent, so cross-seed retries it every hour (${w.n} tries this week). It sorts itself out once that torrent finishes, or you can delete the .torrent from cross-seed's <code>cross-seeds</code> folder.`]); });
+  const recent = (D.activity.warnings||[]).filter(w => now - w.last < 86400);
+  recent.filter(w => w.kind === 'incomplete').forEach(w =>
+    a.push(['info', `<b>Waiting to inject:</b> ${esc(w.file || 'a torrent')} is still incomplete in qBittorrent, so cross-seed retries it every hour (${w.n} ${w.n === 1 ? 'try' : 'tries'} this week). It sorts itself out once that torrent finishes, or you can delete the .torrent from cross-seed's <code>cross-seeds</code> folder.`]));
+  recent.filter(w => w.kind === 'leftover').forEach(w =>
+    a.push(['info', `<b>Leftover .torrent:</b> ${esc(w.file || 'a torrent')} is still in cross-seed's <code>cross-seeds</code> folder, and cross-seed won't delete it because the file name doesn't look like one cross-seed made itself. This is harmless, but cross-seed retries it every hour (${w.n} ${w.n === 1 ? 'try' : 'tries'} this week). The retries stop once you delete that .torrent from the <code>cross-seeds</code> folder.`]));
   const bf = D.activity.backfill;
   if (bf && bf.running && bf.fails > 5) a.push(['bad', `<b>Backfill errors:</b> ${bf.fails} searches couldn't reach their indexer.`]);
   const partial = D.torrents.filter(x => x.progress < 1);

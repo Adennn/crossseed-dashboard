@@ -321,6 +321,26 @@ def parse_log(path, since_ts=0):
             if ts >= since_ts: yield ts, m.group(2), m.group(3)
 
 
+WONT_DELETE = re.compile(r"Will not delete (.+?\.torrent): (.+)$")
+WONT_DELETE_KIND = {"torrent is incomplete": "incomplete", "missing metadata from filename": "leftover"}
+
+
+def warning_group(lvl, msg):
+    """Group key and starting entry for one cross-seed warning.
+
+    cross-seed's hourly inject retries ("Will not delete <file>.torrent: <reason>") are grouped by file AND reason,
+    so a long file name can't hide the reason and merge different problems into one alert."""
+    m = WONT_DELETE.search(msg)
+    if m:
+        path, reason = m.group(1), m.group(2).strip()
+        name = re.sub(r"\.torrent$", "", path.replace("\\", "/").rsplit("/", 1)[-1])
+        short = name if len(name) <= 120 else name[:119] + "\u2026"
+        return (("wont-delete", path, reason),
+                {"msg": "Will not delete %s.torrent: %s" % (short, reason), "level": lvl, "n": 0, "last": 0,
+                 "kind": WONT_DELETE_KIND.get(reason, "wont-delete"), "file": name, "reason": reason})
+    return re.sub(r"\d+", "N", msg)[:110], {"msg": msg[:220], "level": lvl, "n": 0, "last": 0}
+
+
 def logs():
     if log_cache["v"] is not None and time.time() - log_cache["t"] < 300: return log_cache["v"]
     now = time.time(); cutoff = now - 14 * 86400
@@ -342,8 +362,8 @@ def logs():
                 mm = re.search(r"Injected (\d+)/(\d+) torrents, (\d+) existed", msg)
                 if mm: injects.append({"t": ts, "injected": int(mm.group(1)), "of": int(mm.group(2)), "existed": int(mm.group(3))})
             if lvl in ("warn", "error") and ts >= now - 7 * 86400:
-                key = re.sub(r"\d+", "N", clean(msg))[:110]
-                w = warns.setdefault(key, {"msg": clean(msg)[:220], "level": lvl, "n": 0, "last": 0}); w["n"] += 1; w["last"] = max(w["last"], ts)
+                key, w = warning_group(lvl, clean(msg))
+                w = warns.setdefault(key, w); w["n"] += 1; w["last"] = max(w["last"], ts)
     # newest backfill run (one-off `cross-seed search` logs written by hand: *backfill*.log)
     bf = None
     runs = [n for n in names if "backfill" in n and n.endswith(".log")]
