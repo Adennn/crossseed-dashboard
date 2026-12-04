@@ -18,6 +18,8 @@ services:
       QB_USER: admin
       QB_PASS: adminadmin                      # CHANGE ME: your qBittorrent password
       DASH_PASSWORD: pick-a-password           # the dashboard's own sign-in password
+      # Behind a reverse proxy? Its IP, CIDR or container name, so wrong passwords lock out only that visitor:
+      # TRUSTED_PROXIES: traefik
       # Or sign in with Authentik, Authelia, Pocket ID, Keycloak... (see "Sign in with your identity provider" in the README):
       # OIDC_ISSUER: https://auth.example.com/application/o/crossseed/
       # OIDC_CLIENT_ID: your-client-id

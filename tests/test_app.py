@@ -162,6 +162,27 @@ class PasswordSignIn(unittest.TestCase):
             self.assertEqual(app.login("pw-123456")[0], 429)   # locked even with the right password
         finally: app.close()
 
+    def test_lockout_per_visitor_behind_trusted_proxy(self):
+        # Behind a reverse proxy every request comes from the proxy's address. With TRUSTED_PROXIES the
+        # lockout counts the visitor's address from X-Forwarded-For, so one visitor can't lock out the rest.
+        app = App({"QB_URL": "http://127.0.0.1:9", "DASH_PASSWORD": "pw-123456", "TRUSTED_PROXIES": "127.0.0.1"})
+        try:
+            xff = lambda ip: {"Origin": app.base, "X-Forwarded-For": ip}
+            codes = [app.json("/login", data={"password": "wrong"}, headers=xff("203.0.113.5"))[0] for _ in range(6)]
+            self.assertEqual(codes[-1], 429)
+            self.assertEqual(app.json("/login", data={"password": "pw-123456"}, headers=xff("203.0.113.5"))[0], 429)
+            self.assertEqual(app.json("/login", data={"password": "pw-123456"}, headers=xff("203.0.113.6"))[0], 200)
+            # a made-up address on the left doesn't get the locked-out visitor a fresh count
+            self.assertEqual(app.json("/login", data={"password": "pw-123456"}, headers=xff("198.51.100.1, 203.0.113.5"))[0], 429)
+        finally: app.close()
+
+    def test_forwarded_for_ignored_without_trusted_proxies(self):
+        app = App({"QB_URL": "http://127.0.0.1:9", "DASH_PASSWORD": "pw-123456"})
+        try:
+            for i in range(5): app.json("/login", data={"password": "wrong"}, headers={"Origin": app.base, "X-Forwarded-For": "203.0.113.%d" % i})
+            self.assertEqual(app.json("/login", data={"password": "pw-123456"}, headers={"Origin": app.base, "X-Forwarded-For": "203.0.113.99"})[0], 429)
+        finally: app.close()
+
     def test_bad_bodies(self):
         for body in (b"not json", b"[]", b'{"password": null}', b"{" * 5000):
             code, _, _ = self.app.req("/login", data=body, headers={"Origin": self.app.base, "Content-Type": "application/json"})

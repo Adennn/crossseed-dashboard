@@ -11,6 +11,44 @@ def load_app(**env):
     return m
 
 
+def fake_request(peer, *xff):
+    import http.client, types
+    h = http.client.HTTPMessage()
+    for v in xff: h["X-Forwarded-For"] = v
+    return types.SimpleNamespace(client_address=(peer, 50000), headers=h)
+
+
+class ClientAddress(unittest.TestCase):
+    """Which address the login lockout counts, with and without TRUSTED_PROXIES."""
+    def tearDown(self): os.environ.pop("TRUSTED_PROXIES", None)
+
+    def test_ignores_forwarded_for_without_trusted_proxies(self):
+        a = load_app(TRUSTED_PROXIES="")
+        self.assertEqual(a.client_ip(fake_request("172.18.0.5", "203.0.113.7")), "172.18.0.5")
+
+    def test_reads_forwarded_for_from_trusted_proxy(self):
+        a = load_app(TRUSTED_PROXIES="172.18.0.0/16, 10.0.0.2")
+        ip = lambda *r: a.client_ip(fake_request(*r))
+        self.assertEqual(ip("172.18.0.5", "203.0.113.7"), "203.0.113.7")
+        self.assertEqual(ip("172.18.0.5"), "172.18.0.5")                          # no header: the proxy itself
+        self.assertEqual(ip("192.0.2.9", "203.0.113.7"), "192.0.2.9")             # not from a trusted proxy: header ignored
+        # a visitor can put anything at the left; the proxy's own entry on the right wins
+        self.assertEqual(ip("172.18.0.5", "198.51.100.1, 203.0.113.7"), "203.0.113.7")
+        # two trusted proxies in a row (10.0.0.2 in front of 172.18.0.5)
+        self.assertEqual(ip("172.18.0.5", "203.0.113.7, 10.0.0.2"), "203.0.113.7")
+        # the header sent twice counts as one list
+        self.assertEqual(ip("172.18.0.5", "198.51.100.1", "203.0.113.7"), "203.0.113.7")
+        # ports, brackets and IPv4-mapped IPv6
+        self.assertEqual(ip("172.18.0.5", "203.0.113.7:4431"), "203.0.113.7")
+        self.assertEqual(ip("172.18.0.5", "[2001:db8::1]:4431"), "2001:db8::1")
+        self.assertEqual(ip("::ffff:172.18.0.5", "203.0.113.7"), "203.0.113.7")
+        # garbage stops the walk at the last address that made sense
+        self.assertEqual(ip("172.18.0.5", "203.0.113.7, unknown"), "172.18.0.5")
+        self.assertEqual(ip("172.18.0.5", "unknown, 203.0.113.7"), "203.0.113.7")
+        # every hop trusted: the furthest one
+        self.assertEqual(ip("172.18.0.5", "10.0.0.2"), "10.0.0.2")
+
+
 class Units(unittest.TestCase):
     @classmethod
     def setUpClass(cls): cls.a = load_app()

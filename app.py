@@ -668,6 +668,40 @@ def _trusted_ips():
     return ips
 
 
+def _parse_ip(s):
+    """An address from a header or socket, or None. Accepts 1.2.3.4, 1.2.3.4:567, [::1]:567 and ::ffff:1.2.3.4."""
+    s = (s or "").strip().strip('"')
+    if s.startswith("[") and "]" in s: s = s[1:s.index("]")]
+    elif s.count(":") == 1: s = s.split(":")[0]
+    try: ip = ipaddress.ip_address(s.split("%")[0])
+    except ValueError: return None
+    return getattr(ip, "ipv4_mapped", None) or ip
+
+
+def client_ip(handler):
+    """The visitor's address, for the login lockout.
+
+    Normally the address that connected to us. When that address is one of TRUSTED_PROXIES, the visitor's
+    real address is read from X-Forwarded-For instead: walking from the right (the entry the proxy added),
+    skip our own trusted proxies and take the first address that isn't one. Entries further left were
+    written by the visitor's side and can be made up, so they're never used while an untrusted entry is
+    to their right."""
+    peer = _parse_ip(handler.client_address[0])
+    if peer is None: return handler.client_address[0]
+    if not TRUSTED: return str(peer)
+    nets = _trusted_ips()
+    trusted = lambda ip: any(ip.version == n.version and ip in n for n in nets)
+    if not trusted(peer): return str(peer)
+    chain = [x for h in (handler.headers.get_all("X-Forwarded-For") or []) for x in h.split(",") if x.strip()]
+    ip = peer
+    for entry in reversed(chain):
+        hop = _parse_ip(entry)
+        if hop is None: break             # garbage (or "unknown"): stop at the last address we could trust
+        ip = hop
+        if not trusted(hop): break
+    return str(ip)
+
+
 def who(handler):
     """The signed-in user's name, '' if not signed in."""
     if AUTH_MODE == "login": return cookie_user(handler)
@@ -1036,7 +1070,7 @@ def login(handler):
                                      handler.end_headers(), handler.wfile.write(json.dumps(obj).encode()))
     if not PASSWORD: return j(404, {"error": "password sign-in is off"})
     if not same_origin(handler): return j(403, {"error": "bad request origin"})
-    ip = handler.client_address[0]
+    ip = client_ip(handler)
     f = fails.get(ip, [0, 0])
     if f[0] >= 5 and time.time() - f[1] < 300: return j(429, {"error": "too many tries, wait 5 minutes"})
     try:
@@ -1047,6 +1081,8 @@ def login(handler):
     if hmac.compare_digest(hashlib.sha256(str(body.get("password", "")).encode()).digest(), hashlib.sha256(PASSWORD.encode()).digest()):
         fails.pop(ip, None)
         return j(200, {"ok": True}, [session_header(handler, "admin", "pw")])
+    if len(fails) > 10000:   # forget old entries so many addresses can't fill memory
+        for k in [k for k, v in list(fails.items()) if time.time() - v[1] >= 300]: fails.pop(k, None)
     fails[ip] = [f[0] + 1 if time.time() - f[1] < 300 else 1, time.time()]
     time.sleep(1)
     return j(401, {"error": "wrong password"})
@@ -1078,6 +1114,8 @@ if __name__ == "__main__":
     print("crossseed-dash %s listening on %d%s" % (VERSION, PORT, " (DEMO data)" if DEMO else ""), flush=True)
     print("sign-in: %s; settings and tasks: %s" % ({"login": " + ".join(x for x in ("password" if PASSWORD else "", "OIDC (%s)" % OIDC_ISSUER if OIDC_ON else "") if x), "proxy": "header %s from %s" % (AUTH_HEADER, ", ".join(TRUSTED)),
                                                     "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
+    if PASSWORD and TRUSTED:
+        print("password lockout: visitor address read from X-Forwarded-For on requests from %s" % ", ".join(TRUSTED), flush=True)
     if AUTH_MODE == "none" and not DEMO:
         print("WARNING: no sign-in is configured. Anyone who can reach port %d sees your torrent list. Set DASH_PASSWORD, "
               "OIDC_ISSUER + OIDC_CLIENT_ID + OIDC_CLIENT_SECRET, or AUTH_HEADER + TRUSTED_PROXIES." % PORT, flush=True)
