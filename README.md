@@ -80,7 +80,7 @@ To update: open the stack and choose **Update the stack** with **Re-pull image**
 
 ### Unraid
 
-Add the template from **Docker → Add Container → Template repositories** with `https://github.com/Adennn/crossseed-dashboard`, or save [`unraid/crossseed-dashboard.xml`](unraid/crossseed-dashboard.xml) to `/boot/config/plugins/dockerMan/templates-user/` and pick **crossseed-dashboard** under Add Container. Fill in qBittorrent's address and password, cross-seed's appdata folder and a dashboard password. It runs as `nobody:users` (99:100) like other Unraid containers.
+Add the template from **Docker → Add Container → Template repositories** with `https://github.com/Adennn/crossseed-dashboard`, or save [`unraid/crossseed-dashboard.xml`](unraid/crossseed-dashboard.xml) to `/boot/config/plugins/dockerMan/templates-user/` and pick **crossseed-dashboard** under Add Container. Fill in qBittorrent's address and password, cross-seed's appdata folder and a dashboard password. It runs as `nobody:users` (99:100) like other Unraid containers. If the page says it can't save to `/state`, run `chown -R 99:100 /mnt/user/appdata/crossseed-dashboard` in Unraid's terminal and restart the container.
 
 ### Try it first with demo data
 
