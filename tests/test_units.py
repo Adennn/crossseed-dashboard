@@ -121,3 +121,40 @@ class Units(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class InjectWarnings(unittest.TestCase):
+    """Grouping and naming of cross-seed's "Will not delete <file>.torrent: <reason>" warnings."""
+    A = "[inject] Will not delete /config/cross-seeds/The.Hunger.Games.Sunrise.on.the.Reaping.2026.1080p.CAM.x264-DKS.torrent: missing metadata from filename"
+    B = "[inject] Will not delete /config/cross-seeds/[movie][TorrentLeech (cross-seed)]Buffet.Infinity.2025.1080p.WEB.H264-OUTPOST31[f7ee2f4b...].torrent: torrent is incomplete"
+    NAMES = {A: "The.Hunger.Games.Sunrise.on.the.Reaping.2026.1080p.CAM.x264-DKS", B: "Buffet.Infinity.2025.1080p.WEB.H264-OUTPOST31"}
+
+    @classmethod
+    def setUpClass(cls): cls.app = load_app()
+
+    def test_display_names(self):
+        for msg, name in self.NAMES.items():
+            self.assertEqual(self.app.warning_group("warn", msg)[1]["file"], name)
+
+    def test_page_regex_gives_same_names(self):
+        import re, shutil, subprocess, json
+        html = open(os.path.join(ROOT, "index.html")).read()
+        rx = re.search(r"w\.msg\.match\((/cross-seeds.*?\.torrent/)\)", html).group(1)
+        if not shutil.which("node"): self.skipTest("node not installed")
+        out = subprocess.run(["node", "-e", "const rx=%s; console.log(JSON.stringify(%s.map(m => m.match(rx)[1])))" % (rx, json.dumps(list(self.NAMES)))],
+                             capture_output=True, text=True, check=True).stdout
+        self.assertEqual(json.loads(out), list(self.NAMES.values()))
+
+    def test_same_file_different_reason_is_two_groups(self):
+        path = "/config/cross-seeds/" + "Long.Name." * 20 + "2026.1080p-GRP.torrent"
+        k1 = self.app.warning_group("warn", "[inject] Will not delete %s: torrent is incomplete" % path)[0]
+        k2 = self.app.warning_group("warn", "[inject] Will not delete %s: missing metadata from filename" % path)[0]
+        self.assertNotEqual(k1, k2)
+        self.assertEqual(k1, self.app.warning_group("warn", "[inject] Will not delete %s: torrent is incomplete" % path.replace("2026", "1999"))[0])
+
+    def test_long_message_keeps_start_and_end(self):
+        msg = "[inject] Will not delete /config/cross-seeds/" + "x" * 300 + ".torrent: missing metadata from filename"
+        short = self.app.short_msg(msg)
+        self.assertEqual(short, msg[:150] + " \u2026 " + msg[-60:])
+        self.assertTrue(short.endswith("missing metadata from filename"))
+        self.assertEqual(self.app.short_msg("short warning"), "short warning")

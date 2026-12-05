@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 1.5.4
+- Fixed: warnings of every kind are grouped by their whole message (numbers aside) instead of only the first 110 characters, so long warnings that differ near the end are no longer merged. Warnings over 220 characters show their start and end, so the reason at the end stays visible.
+- The "Leftover .torrent" alert now says plainly that the torrent is already in qBittorrent and that cross-seed can't tidy up its saved .torrent because the file name is missing the tracker tag.
+- Alerts show a torrent's plain name, without cross-seed's `[movie][Tracker]` prefix or `[hash...]` suffix.
 - Fixed: if the dashboard couldn't write to its data folder (for example an Unraid appdata folder owned by root), signing in failed with "PermissionError" and the page never said why. Sign-in now works anyway (sessions last until the next restart), and the page and container log say which `chown` command fixes the folder.
 
 ## 1.5.3
