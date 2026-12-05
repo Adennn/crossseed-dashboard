@@ -99,6 +99,27 @@ def crossseed_dir(names=("Film.2001.1080p",), indexers=("Alpha (cross-seed)",), 
     return d
 
 
+# ------------------------------------------------------------------ fake GitHub releases API
+class FakeGitHub:
+    def __init__(self, body):
+        self.body, self.hits = body, 0
+        gh = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a): pass
+
+            def do_GET(self):
+                gh.hits += 1
+                b = gh.body if isinstance(gh.body, bytes) else json.dumps(gh.body).encode()
+                self.send_response(200); self.send_header("Content-Type", "application/json"); self.send_header("Content-Length", str(len(b)))
+                self.end_headers(); self.wfile.write(b)
+
+        self.srv, port = serve(H)
+        self.url = "http://127.0.0.1:%d/repos/x/y/releases/latest" % port
+
+    def close(self): self.srv.shutdown()
+
+
 # ------------------------------------------------------------------ fake OIDC provider
 class FakeIdP:
     def __init__(self, user="alice", groups=("admins",), client_id="dash", secret="s3cret", tamper=None):
@@ -155,7 +176,8 @@ class App:
         self.port = free_port()
         self.state = tempfile.mkdtemp(prefix="xs-state-")
         e = dict(os.environ, STATIC_DIR=ROOT, STATE_DIR=self.state, PORT=str(self.port), TRACKERS_FILE="/nonexistent/trackers.json")
-        for k in ("DASH_PASSWORD", "OIDC_ISSUER", "AUTH_HEADER", "TRUSTED_PROXIES", "CONTROL", "DEMO", "TZ"): e.pop(k, None)
+        for k in ("DASH_PASSWORD", "OIDC_ISSUER", "AUTH_HEADER", "TRUSTED_PROXIES", "CONTROL", "DEMO", "TZ", "UPDATE_CHECK_URL"): e.pop(k, None)
+        e["UPDATE_CHECK"] = "off"    # tests never call GitHub; a test turns it on with a fake UPDATE_CHECK_URL
         e.update({k: str(v) for k, v in env.items()})
         self.proc = subprocess.Popen([sys.executable, "-u", os.path.join(ROOT, "app.py")], env=e, cwd=ROOT,
                                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)

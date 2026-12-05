@@ -1,7 +1,7 @@
 """End-to-end tests for app.py: run with  python3 -m unittest discover -s tests -v"""
 import json, os, re, sys, time, unittest, urllib.parse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from harness import App, FakeIdP, FakeQB, XSS, crossseed_dir, torrent
+from harness import App, FakeGitHub, FakeIdP, FakeQB, XSS, crossseed_dir, torrent
 
 
 def data_ok(app):
@@ -406,6 +406,37 @@ class Demo(unittest.TestCase):
             self.assertTrue(app.json("/api/trackers")[1]["editable"])
             self.assertEqual(app.post("/api/ctl", {"kind": "job", "name": "rss"})[0], 202)
         finally: app.close()
+
+
+class UpdateNotice(unittest.TestCase):
+    """The page gets the running version, and a newer release when the check finds one."""
+    def start(self, gh, **env):
+        app = App(dict({"DASH_PASSWORD": "pw-123456", "QB_URL": "http://127.0.0.1:9", "UPDATE_CHECK_URL": gh.url}, **env))
+        self.addCleanup(app.close)
+        app.login("pw-123456")
+        return app
+
+    def test_newer_release_shown(self):
+        gh = FakeGitHub({"tag_name": "v99.0.0"}); self.addCleanup(gh.close)
+        app = self.start(gh, UPDATE_CHECK="on")
+        for _ in range(50):
+            if gh.hits: break
+            time.sleep(0.1)
+        time.sleep(0.3)
+        d = data_ok(app)
+        self.assertEqual(gh.hits, 1)
+        self.assertRegex(d["version"], r"^\d+\.\d+\.\d+$")
+        self.assertEqual(d["update"], {"version": "99.0.0", "url": "https://github.com/Adennn/crossseed-dashboard/releases/tag/v99.0.0"})
+
+    def test_off_and_demo_never_call_out(self):
+        gh = FakeGitHub({"tag_name": "v99.0.0"}); self.addCleanup(gh.close)
+        for env in ({"UPDATE_CHECK": "off"}, {"UPDATE_CHECK": "on", "DEMO": "1"}):
+            app = self.start(gh, **env)
+            d = data_ok(app)
+            self.assertIsNone(d["update"])
+            self.assertTrue(d["version"])
+        time.sleep(0.5)
+        self.assertEqual(gh.hits, 0)
 
 
 if __name__ == "__main__":

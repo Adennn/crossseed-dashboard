@@ -27,5 +27,6 @@
   <Config Name="OIDC button name" Target="OIDC_NAME" Default="Authentik" Mode="" Description="The login button says Sign in with this." Type="Variable" Display="advanced" Required="false" Mask="false">Authentik</Config>
   <Config Name="Trusted proxies" Target="TRUSTED_PROXIES" Default="" Mode="" Description="Optional: your reverse proxy's IP, CIDR or container name (comma separated), e.g. 172.18.0.0/16. Wrong passwords then lock out only that visitor (read from X-Forwarded-For), not everyone behind the proxy." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
   <Config Name="cross-seed link folder" Target="LINK_DIRS" Default="" Mode="" Description="Optional: cross-seed's linkDirs as qBittorrent sees them, e.g. /data/cross-seed. Shows which indexer each cross-seed came from." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Check for updates" Target="UPDATE_CHECK" Default="on" Mode="" Description="on: once a day, ask GitHub if a newer version is out and show a small link on the page. off: never check." Type="Variable" Display="advanced" Required="false" Mask="false">on</Config>
   <Config Name="Time zone" Target="TZ" Default="Etc/UTC" Mode="" Description="" Type="Variable" Display="advanced" Required="false" Mask="false">Etc/UTC</Config>
 </Container>
