@@ -562,8 +562,9 @@ def setup_check(b):
             add("bad", "Couldn't read cross-seed.db", "Make sure you're on cross-seed v6. If cross-seed is mid-update, this clears up by itself.", c)
     elif not os.path.isdir(LOGS):
         add("tip", "No cross-seed logs found", "The Activity tab reads cross-seed's logs/ folder, which should sit next to cross-seed.db. It appears once cross-seed has run.")
-    if errs.get("state"):
-        add("bad", "Can't save to %s" % STATE_DIR, "The dashboard needs a writable volume there for its upload history (dash-state in the example compose file).", errs["state"])
+    sp = "" if DEMO else state_problem()
+    if errs.get("state") or sp:
+        add("bad", "Can't save to %s" % STATE_DIR, state_fix(), sp or errs["state"])
     t = b.get("totals")
     if t and not t["xs"]["n"] and t["other"]["n"]:
         add("warn", "No cross-seeds found in qBittorrent yet", "A torrent counts when it has one of these tags: %s, a category starting with \"%s\", or a save path in LINK_DIRS (%s). If cross-seed is set up differently, change XSEED_TAGS, XSEED_CATEGORY_PREFIX or LINK_DIRS." % (", ".join(sorted(XS_TAGS)) or "none", XS_CAT, ", ".join(LINK_DIRS) or "not set"))
@@ -624,16 +625,41 @@ CONTROL_ON = DEMO or (E("CONTROL", "off").lower() in ("on", "1", "true", "yes") 
 fails = {}
 
 
+_MEM_KEY = os.urandom(32)   # used only when STATE_DIR can't be written: sign-in still works, sessions end at restart
+
+
 def _key():
     p = os.path.join(STATE_DIR, ".secret")
     try:
         with open(p, "rb") as f: return f.read()
     except FileNotFoundError:
+        try:
+            os.makedirs(STATE_DIR, exist_ok=True)
+            k = os.urandom(32)
+            with open(p, "wb") as f: f.write(k)
+            os.chmod(p, 0o600)
+            return k
+        except OSError: return _MEM_KEY
+    except OSError: return _MEM_KEY
+
+
+def state_problem():
+    """Why STATE_DIR can't be written to, or "" when it can."""
+    try:
         os.makedirs(STATE_DIR, exist_ok=True)
-        k = os.urandom(32)
-        with open(p, "wb") as f: f.write(k)
-        os.chmod(p, 0o600)
-        return k
+        t = os.path.join(STATE_DIR, ".write-test")
+        with open(t, "w") as f: f.write("ok")
+        os.remove(t)
+        return ""
+    except OSError as e: return "%s: %s" % (type(e).__name__, e)
+
+
+def state_fix():
+    uid, gid = os.getuid(), os.getgid()
+    return ("The dashboard runs as user %d:%d and needs to write its upload history, tracker settings and sign-in key there. "
+            "Make the folder you mounted at %s writable for that user, for example on the host: chown -R %d:%d /path/to/that/folder "
+            "(on Unraid: chown -R 99:100 /mnt/user/appdata/crossseed-dashboard), then restart the container. "
+            "The dash-state volume in the example compose file needs nothing." % (uid, gid, STATE_DIR, uid, gid))
 
 
 def _b64(b): return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -1139,6 +1165,8 @@ if __name__ == "__main__":
                                                     "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
     if PASSWORD and TRUSTED:
         print("password lockout: visitor address read from X-Forwarded-For on requests from %s" % ", ".join(TRUSTED), flush=True)
+    if not DEMO and state_problem():
+        print("WARNING: can't write to %s (%s). %s" % (STATE_DIR, state_problem(), state_fix()), flush=True)
     if PASSWORD in EXAMPLE_PASSWORDS and not DEMO:
         print("WARNING: DASH_PASSWORD is still the example password from the compose file. Change it to your own.", flush=True)
     if AUTH_MODE == "none" and not DEMO:

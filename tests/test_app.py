@@ -146,6 +146,16 @@ class EmptyAndBroken(unittest.TestCase):
             self.assertTrue(any("example one" in t for t in bad), bad)
         finally: app.close()
 
+    def test_unwritable_state_folder_still_signs_in_and_explains(self):
+        # e.g. an Unraid appdata folder created as root while the dashboard runs as 99:100
+        app = App({"QB_URL": "http://127.0.0.1:9", "DASH_PASSWORD": "pw-123456", "CROSSSEED_CONFIG_DIR": "/nonexistent",
+                   "STATE_DIR": "/dev/null/state"})
+        try:
+            self.assertEqual(app.login("pw-123456")[0], 200)
+            bad = [x for x in data_ok(app)["setup"] if x["level"] == "bad" and x["title"].startswith("Can't save to")]
+            self.assertTrue(bad and "chown" in bad[0]["fix"], bad)
+        finally: app.close()
+
     def test_corrupt_db_reports_not_crashes(self):
         cs = crossseed_dir()
         with open(os.path.join(cs, "cross-seed.db"), "wb") as f: f.write(b"this is not sqlite" * 100)
