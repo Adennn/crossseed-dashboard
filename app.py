@@ -27,6 +27,12 @@ PORT = int(E("PORT", "8095"))
 DEMO = E("DEMO", "") not in ("", "0", "false", "no")
 CACHE_FOR = 60
 TIMEOUT = 15
+# once a day, ask GitHub for the latest release so the page can say when there's a newer version.
+# UPDATE_CHECK=off turns it off; demo mode never checks. UPDATE_CHECK_URL is only for tests.
+REPO = "Adennn/crossseed-dashboard"
+UPDATE_CHECK = not DEMO and E("UPDATE_CHECK", "on").lower() not in ("off", "0", "false", "no")
+UPDATE_URL = E("UPDATE_CHECK_URL", "https://api.github.com/repos/%s/releases/latest" % REPO)
+UPDATE_EVERY, UPDATE_RETRY = 86400, 6 * 3600
 
 # how a torrent counts as a cross-seed: cross-seed's tag, its link category, or a save path under one of its linkDirs
 XS_TAGS = {x.strip() for x in E("XSEED_TAGS", "cross-seed").split(",") if x.strip()}
@@ -595,8 +601,43 @@ def data():
         if cache["v"] is None or time.time() - cache["t"] > CACHE_FOR:
             b = demo.build() if DEMO else build()
             b["setup"] = setup_check(b)
+            b["version"] = VERSION; b["update"] = newer
             cache["v"] = json.dumps(b).encode(); cache["t"] = time.time()
         return cache["v"]
+
+
+# ---------------------------------------------------------------- update check
+newer = None    # {"version": "1.6.0", "url": "https://github.com/.../releases/tag/v1.6.0"} once a newer release is out
+
+
+def version_tuple(v):
+    m = re.fullmatch(r"v?(\d{1,6})\.(\d{1,6})(?:\.(\d{1,6}))?", str(v or "").strip())
+    return tuple(int(x or 0) for x in m.groups()) if m else None
+
+
+def check_update():
+    """Ask GitHub for the latest release and set `newer`. Returns True if GitHub answered. Never raises."""
+    global newer
+    try:
+        req = urllib.request.Request(UPDATE_URL, headers={"Accept": "application/vnd.github+json", "User-Agent": "crossseed-dashboard/" + VERSION})
+        with urllib.request.urlopen(req, timeout=TIMEOUT) as r:
+            tag = str(json.loads(r.read(65536)).get("tag_name") or "").strip()
+    except Exception as e:
+        print("update check failed (%s); trying again in %d hours" % (type(e).__name__, UPDATE_RETRY // 3600), flush=True)
+        return False
+    latest, mine = version_tuple(tag), version_tuple(VERSION)
+    if not latest or not mine or latest <= mine:
+        newer = None
+        return bool(latest)
+    v = ".".join(map(str, latest))
+    if not newer or newer["version"] != v: print("a newer version is out: %s (running %s)" % (v, VERSION), flush=True)
+    newer = {"version": v, "url": "https://github.com/%s/releases/tag/%s" % (REPO, urllib.parse.quote(tag))}
+    return True
+
+
+def update_checker():
+    while True:
+        time.sleep(UPDATE_EVERY if check_update() else UPDATE_RETRY)
 
 
 # ---------------------------------------------------------------- sign-in
@@ -1169,9 +1210,11 @@ if DEMO:
 
 if __name__ == "__main__":
     if not DEMO: threading.Thread(target=snapshotter, daemon=True).start()
+    if UPDATE_CHECK: threading.Thread(target=update_checker, daemon=True).start()
     print("crossseed-dash %s listening on %d%s" % (VERSION, PORT, " (DEMO data)" if DEMO else ""), flush=True)
     print("sign-in: %s; settings and tasks: %s" % ({"login": " + ".join(x for x in ("password" if PASSWORD else "", "OIDC (%s)" % OIDC_ISSUER if OIDC_ON else "") if x), "proxy": "header %s from %s" % (AUTH_HEADER, ", ".join(TRUSTED)),
                                                     "none": "NONE"}[AUTH_MODE], "on" if CONTROL_ON else "off"), flush=True)
+    print("update check: %s" % ("once a day, from GitHub releases (UPDATE_CHECK=off to stop it)" if UPDATE_CHECK else "off"), flush=True)
     if PASSWORD and TRUSTED:
         print("password lockout: visitor address read from X-Forwarded-For on requests from %s" % ", ".join(TRUSTED), flush=True)
     if not DEMO and state_problem():

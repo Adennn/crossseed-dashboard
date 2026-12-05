@@ -120,6 +120,8 @@ rect.hit:hover{fill:rgba(var(--hover),.10)}
 .err{background:var(--err-bg);color:var(--bad);border-radius:14px;padding:10px 16px;margin-top:14px;border-left:6px solid var(--bad)}
 .foot{margin-top:22px;font-size:14px;color:var(--on-muted);display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 .foot a{color:inherit}
+.pill.upd{text-decoration:none;background:var(--pink-deep);color:#fff;font-size:13.5px;padding:4px 12px}
+.pill.upd:hover{filter:brightness(1.1)}
 .more{margin-top:10px;text-align:center}
 .feed{list-style:none;margin:0;padding:0}
 .feed li{display:grid;grid-template-columns:76px 1fr;gap:10px;padding:7px 0;border-top:1px solid var(--sline);font-size:14px}
@@ -228,6 +230,7 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-
     <div class="state">
       <span class="pill" id="qbPill"><span class="dot"></span><span id="qbTxt">qBittorrent…</span></span>
       <span class="pill" id="csPill" title="cross-seed's last RSS check"><span class="dot"></span><span id="csTxt">cross-seed…</span></span>
+      <a class="pill upd" id="updPill" target="_blank" rel="noopener noreferrer" style="display:none"></a>
       <div class="theme" id="themeSw" role="radiogroup" aria-label="Colour theme">
         <button type="button" role="radio" data-th="auto" title="Follow your computer's light or dark setting"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 2a6 6 0 0 1 0 12z" fill="currentColor"/></svg>Auto</button>
         <button type="button" role="radio" data-th="light" title="Always light"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="currentColor"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.4 1.4M11.6 11.6L13 13M3 13l1.4-1.4M11.6 4.4L13 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>Light</button>
@@ -397,7 +400,7 @@ dialog .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:16px;flex-
   </section>
 
   <dialog id="dlg"><h2 id="dlgTitle"></h2><div id="dlgBody"></div><div class="acts"><button class="btn sec" id="dlgNo">Cancel</button><button class="btn" id="dlgYes">OK</button></div></dialog>
-  <div class="foot"><span id="updated">Loading…</span><span id="since"></span><a id="signout" href="logout" style="display:none">Sign out</a></div>
+  <div class="foot"><span id="updated">Loading…</span><span id="since"></span><span id="ver"></span><a id="signout" href="logout" style="display:none">Sign out</a></div>
 </div>
 
 <script>
@@ -479,6 +482,10 @@ function header() {
   if ((tab === 'tasks' || tab === 'settings') && !D.control) showTab('overview');
   $('signout').style.display = D.auth === 'login' ? '' : 'none';
   const qbOk = D.qb.status === 'connected';
+  $('ver').textContent = D.version ? 'v' + D.version : '';
+  const up = D.update && /^https:\/\/github\.com\//.test(D.update.url || '') ? D.update : null;
+  $('updPill').style.display = up ? '' : 'none';
+  if (up) { $('updPill').href = up.url; $('updPill').textContent = `v${up.version} available`; $('updPill').title = `You're running v${D.version}. Open the release notes on GitHub.`; }
   $('qbPill').className = 'pill ' + (qbOk ? '' : 'warn'); $('qbTxt').textContent = qbOk ? `qBittorrent ↑ ${S(D.qb.up)}` : `qBittorrent ${D.qb.status||'unknown'}`;
   const rss = (D.search.jobs||{}).rss, stale = !rss || Date.now()/1000 - rss > 3*3600;
   $('csPill').className = 'pill ' + (stale ? 'warn' : ''); $('csTxt').textContent = 'RSS checked ' + ago(rss);

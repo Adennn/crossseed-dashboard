@@ -11,6 +11,7 @@
 #   TRUSTED_PROXIES=172.18.0.0/16                   (optional: your reverse proxy's IP, CIDR or container name, so
 #                                                    wrong passwords lock out only that visitor, not everyone)
 #   CROSSSEED_CONFIG=/path/to/cross-seed/config      (the folder with cross-seed.db and logs/)
+#   UPDATE_CHECK=off                                (optional: stop the once-a-day check for a newer version on GitHub)
 # Deploy, then open http://<your-server>:8095
 
 services:
@@ -31,6 +32,7 @@ services:
       OIDC_NAME: ${OIDC_NAME:-your identity provider}
       TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
       LINK_DIRS: ${LINK_DIRS:-}
+      UPDATE_CHECK: ${UPDATE_CHECK:-on}
       TZ: ${TZ:-Etc/UTC}
     volumes:
       - ${CROSSSEED_CONFIG:?set CROSSSEED_CONFIG to cross-seed's config folder}:/cross-seed:ro

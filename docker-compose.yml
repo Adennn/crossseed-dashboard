@@ -25,6 +25,8 @@ services:
       # OIDC_CLIENT_ID: your-client-id
       # OIDC_CLIENT_SECRET: your-client-secret
       # OIDC_NAME: Authentik
+      # The page shows a small link when a newer version is out (checks GitHub once a day). To turn that off:
+      # UPDATE_CHECK: "off"
       TZ: Etc/UTC
     volumes:
       - /path/to/cross-seed/config:/cross-seed:ro   # CHANGE ME: the folder with cross-seed.db and logs/

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 1.5.4
+- The page now shows which version you're running (bottom of the page), and a small "vX.Y.Z available" link next to the status pills when a newer release is out. The dashboard asks GitHub's releases page once a day; if GitHub can't be reached it says nothing and tries again later. Set `UPDATE_CHECK=off` to turn the check off. Demo mode never checks.
 - New dark theme. A switch at the top right picks Auto, Light or Dark. Auto is the default and follows your computer or phone's light/dark setting, changing straight away when that does. The choice is remembered in each browser, and the sign-in page follows it too. Charts, the heat map, alerts, tags, Settings and Tasks all have dark colours, checked for readable contrast.
 - Fixed: warnings of every kind are grouped by their whole message (numbers aside) instead of only the first 110 characters, so long warnings that differ near the end are no longer merged. Warnings over 220 characters show their start and end, so the reason at the end stays visible.
 - The "Leftover .torrent" alert now says plainly that the torrent is already in qBittorrent and that cross-seed can't tidy up its saved .torrent because the file name is missing the tracker tag.
