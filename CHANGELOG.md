@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- The page now shows which version you're running (bottom of the page), and a small "vX.Y.Z available" link next to the status pills when a newer release is out. The dashboard asks GitHub's releases page once a day; if GitHub can't be reached it says nothing and tries again later. Set `UPDATE_CHECK=off` to turn the check off. Demo mode never checks.
 - Fixed: if the dashboard couldn't write to its data folder (for example an Unraid appdata folder owned by root), signing in failed with "PermissionError" and the page never said why. Sign-in now works anyway (sessions last until the next restart), and the page and container log say which `chown` command fixes the folder.
 
 ## 1.5.3

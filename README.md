@@ -30,6 +30,7 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 - Python standard library only, one small container, no database server.
 - **Read-only** towards everything: it reads qBittorrent's Web API (only `torrents/info` and `transfer/info`), and cross-seed's `cross-seed.db` and `logs/` through a read-only mount.
 - It keeps its own upload snapshots every 30 minutes (SQLite in a volume), so per-day and per-week numbers build up from the day you start it.
+- The only other call it makes is a once-a-day check of this project's GitHub releases, so the page can show a small "new version available" link next to the status pills. It sends nothing about you or your torrents (just a plain request for the latest release number). Set `UPDATE_CHECK=off` to stop it; demo mode never checks. The running version is shown at the bottom of the page.
 - **It never sends tracker URLs, passkeys, API keys or download links to the browser.** Only tracker hostnames leave the server, and URLs in log lines are cut down to their hostname.
 - A torrent counts as a cross-seed if it has cross-seed's tag (`cross-seed`), a category starting with `cross-seed` (cross-seed's default `linkCategory` is `cross-seed-link`), or a save path inside one of your `LINK_DIRS`.
 
@@ -219,6 +220,7 @@ Rules change; check each tracker's own rules page.
 | `HIDE_INDEXERS` | | Regex of indexer names to leave off the page |
 | `SNAP_SECONDS` | `1800` | Snapshot interval |
 | `CROSSSEED_TZ` | `UTC` | The time zone cross-seed writes its logs in (set it if your cross-seed container has `TZ`) |
+| `UPDATE_CHECK` | `on` | `off` stops the once-a-day check for a newer release on GitHub |
 | `PORT` | `8095` | Listen port |
 | `DEMO` | | `1` for demo data |
 

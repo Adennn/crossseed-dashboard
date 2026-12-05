@@ -119,5 +119,62 @@ class Units(unittest.TestCase):
         self.assertEqual(self.a.clean("x https://t.example/a?passkey=P y"), "x <t.example> y")
 
 
+class UpdateCheck(unittest.TestCase):
+    """The once-a-day check for a newer release: compares versions and never raises."""
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+        from harness import FakeGitHub
+        cls.gh = FakeGitHub({})
+        cls.a = load_app(UPDATE_CHECK_URL=cls.gh.url)
+        cls.a.print = lambda *a, **k: None
+
+    @classmethod
+    def tearDownClass(cls): cls.gh.close(); os.environ.pop("UPDATE_CHECK_URL", None)
+
+    def check(self, tag, running="1.5.3"):
+        self.a.VERSION = running; self.a.newer = None
+        self.gh.body = {"tag_name": tag, "html_url": "https://evil.example/"}
+        return self.a.check_update(), self.a.newer
+
+    def test_version_tuple(self):
+        self.assertEqual(self.a.version_tuple("v1.5.3"), (1, 5, 3))
+        self.assertEqual(self.a.version_tuple("1.6"), (1, 6, 0))
+        self.assertGreater(self.a.version_tuple("v1.10.0"), self.a.version_tuple("1.9.9"))
+        for bad in ("", None, "latest", "v1.6.0-rc1", "1.6.0<script>"): self.assertIsNone(self.a.version_tuple(bad))
+
+    def test_newer_release(self):
+        ok, n = self.check("v1.6.0")
+        self.assertTrue(ok)
+        self.assertEqual(n, {"version": "1.6.0", "url": "https://github.com/Adennn/crossseed-dashboard/releases/tag/v1.6.0"})
+
+    def test_same_or_older_release(self):
+        self.assertEqual(self.check("v1.5.3"), (True, None))
+        self.assertEqual(self.check("v1.4.9"), (True, None))
+        self.assertEqual(self.check("v1.5.3", running="1.6.0"), (True, None))
+
+    def test_odd_answers_are_ignored(self):
+        for body in ({"tag_name": '"><img src=x>'}, {"message": "Not Found"}, [1, 2], b"not json"):
+            self.a.newer = None; self.gh.body = body
+            self.assertFalse(self.a.check_update())
+            self.assertIsNone(self.a.newer)
+
+    def test_unreachable_fails_quietly(self):
+        url = self.a.UPDATE_URL
+        try:
+            self.a.UPDATE_URL = "http://127.0.0.1:9/nothing"; self.a.newer = None
+            self.assertFalse(self.a.check_update())
+            self.assertIsNone(self.a.newer)
+        finally: self.a.UPDATE_URL = url
+
+    def test_off_and_demo(self):
+        self.assertTrue(load_app().UPDATE_CHECK)
+        self.assertFalse(load_app(UPDATE_CHECK="off").UPDATE_CHECK)
+        try:
+            os.environ["UPDATE_CHECK"] = "on"
+            self.assertFalse(load_app(DEMO="1").UPDATE_CHECK)
+        finally: os.environ.pop("DEMO", None); os.environ.pop("UPDATE_CHECK", None)
+
+
 if __name__ == "__main__":
     unittest.main()
