@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased
+- New dark theme. A switch at the top right picks Auto, Light or Dark. Auto is the default and follows your computer or phone's light/dark setting, changing straight away when that does. The choice is remembered in each browser, and the sign-in page follows it too. Charts, the heat map, alerts, tags, Settings and Tasks all have dark colours, checked for readable contrast.
 - Fixed: if the dashboard couldn't write to its data folder (for example an Unraid appdata folder owned by root), signing in failed with "PermissionError" and the page never said why. Sign-in now works anyway (sessions last until the next restart), and the page and container log say which `chown` command fixes the folder.
 
 ## 1.5.3
