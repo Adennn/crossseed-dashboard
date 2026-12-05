@@ -4,6 +4,12 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 
 ![Overview](screenshots/overview.jpg)
 
+<details><summary>Dark theme</summary>
+
+![Overview in the dark theme](screenshots/overview-dark.jpg)
+
+</details>
+
 *All screenshots use the built-in demo data: made-up trackers on `.example` domains and open or public-domain film titles.*
 
 ## What it shows
@@ -13,6 +19,7 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 - **Trackers:** upload per tracker, how much of each tracker's upload comes from cross-seeds, net upload towards account ratio floors, the hit rate of searches per tracker, and an editor for each tracker's name, seeding rule and ratio floor.
 - **Insights:** which release types earn the most per GB, match types, a weekday × hour heat map, age and upload bands, upload by week.
 - **Activity:** finds from cross-seed's log, RSS checks per day, recent warnings and errors, searches per indexer.
+- **Light, dark or auto:** the switch at the top right picks the colours. Auto (the default) follows your computer or phone's light/dark setting; the choice is remembered in that browser.
 - **Tasks and Settings (optional, off by default):** run cross-seed jobs (RSS, search, inject, clean-up, one title, backfill on chosen indexers) and change common `config.js` settings from the page. See [Settings and tasks](#settings-and-tasks-optional).
 
 | Torrents | Trackers |
