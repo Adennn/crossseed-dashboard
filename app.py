@@ -14,7 +14,7 @@ crossseed-ctl.py applies them. See README.md.
 import base64, hashlib, hmac, http.cookiejar, http.server, ipaddress, json, os, re, socket, socketserver, sqlite3, threading, time, urllib.error, urllib.parse, urllib.request
 
 E = os.environ.get
-VERSION = "1.5.3"
+VERSION = "1.5.4"
 QB = E("QB_URL", "http://qbittorrent:8080").rstrip("/")
 CS_DIR = E("CROSSSEED_CONFIG_DIR", "/cross-seed")
 CS_DB = E("CROSSSEED_DB", os.path.join(CS_DIR, "cross-seed.db"))
@@ -329,22 +329,31 @@ def parse_log(path, since_ts=0):
 
 WONT_DELETE = re.compile(r"Will not delete (.+?\.torrent): (.+)$")
 WONT_DELETE_KIND = {"torrent is incomplete": "incomplete", "missing metadata from filename": "leftover"}
+# "[movie][Some Tracker (cross-seed)]Name[abcdef12...].torrent" -> "Name"
+TORRENT_NAME = re.compile(r"cross-seeds/(?:\[[^\]]*\])*(.+?)(?:\[[0-9a-f.]+\])?\.torrent")
+
+
+def short_msg(msg):
+    """Long warnings keep their start and their end, where cross-seed puts the reason."""
+    return msg if len(msg) <= 220 else msg[:150] + " … " + msg[-60:]
+
+
+def torrent_display_name(path):
+    m = TORRENT_NAME.search(path.replace("\\", "/"))
+    return m.group(1) if m else re.sub(r"\.torrent$", "", path.replace("\\", "/").rsplit("/", 1)[-1])
 
 
 def warning_group(lvl, msg):
     """Group key and starting entry for one cross-seed warning.
 
-    cross-seed's hourly inject retries ("Will not delete <file>.torrent: <reason>") are grouped by file AND reason,
-    so a long file name can't hide the reason and merge different problems into one alert."""
+    The key is the whole message with numbers replaced by N, so cross-seed's hourly inject retries
+    ("Will not delete <file>.torrent: <reason>") are grouped by file AND reason, however long the file name is."""
+    w = {"msg": short_msg(msg), "level": lvl, "n": 0, "last": 0}
     m = WONT_DELETE.search(msg)
     if m:
-        path, reason = m.group(1), m.group(2).strip()
-        name = re.sub(r"\.torrent$", "", path.replace("\\", "/").rsplit("/", 1)[-1])
-        short = name if len(name) <= 120 else name[:119] + "\u2026"
-        return (("wont-delete", path, reason),
-                {"msg": "Will not delete %s.torrent: %s" % (short, reason), "level": lvl, "n": 0, "last": 0,
-                 "kind": WONT_DELETE_KIND.get(reason, "wont-delete"), "file": name, "reason": reason})
-    return re.sub(r"\d+", "N", msg)[:110], {"msg": msg[:220], "level": lvl, "n": 0, "last": 0}
+        reason = m.group(2).strip()
+        w.update(kind=WONT_DELETE_KIND.get(reason, "wont-delete"), file=torrent_display_name(m.group(1)), reason=reason)
+    return re.sub(r"\d+", "N", msg), w
 
 
 def logs():

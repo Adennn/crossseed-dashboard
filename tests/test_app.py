@@ -86,8 +86,8 @@ class InjectRetryWarnings(unittest.TestCase):
     """cross-seed's hourly "Will not delete <file>.torrent: <reason>" retries are grouped by file and reason."""
 
     LONG = ("Some.Very.Long.Film.Title.With.Many.Words.In.It.2001.Remastered.Extended.Directors.Cut"
-            ".1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP[0123abcd...]")
-    PATH = "/config/cross-seeds/" + LONG + ".torrent"
+            ".1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP")
+    PATH = "/config/cross-seeds/[movie][Alpha (cross-seed)]" + LONG + "[0123abcd...].torrent"
 
     @classmethod
     def setUpClass(cls):

@@ -127,6 +127,12 @@ def _setup():
     for k in range(5):
         ts = now - rnd.uniform(0, 6) * 86400
         days.setdefault(time.strftime("%Y-%m-%d", time.gmtime(ts)), []).append((ts, "warn", "CineVault (cross-seed): rate limited, retrying in 3600 seconds"))
+    for k in range(6):   # hourly inject retries: one torrent still downloading, one leftover .torrent
+        ts = now - (k + 1) * 3600 + 120
+        days.setdefault(time.strftime("%Y-%m-%d", time.gmtime(ts)), []).append(
+            (ts, "warn", "[inject] Will not delete /config/cross-seeds/[movie][CineVault (cross-seed)]Example.Film.2024.1080p.WEB-DL.H264-DEMO[0123abcd...].torrent: torrent is incomplete"))
+        days[time.strftime("%Y-%m-%d", time.gmtime(ts))].append(
+            (ts + 5, "warn", "[inject] Will not delete /config/cross-seeds/Another.Example.Show.S02E05.1080p.WEB.h264-DEMO.torrent: missing metadata from filename"))
     ts = now - 2.5 * 86400
     days.setdefault(time.strftime("%Y-%m-%d", time.gmtime(ts)), []).append((ts, "error", "Failed to reach https://tracker.bluemoon.example/api?apikey=0000 (ETIMEDOUT)"))
     for day, lines in days.items():
