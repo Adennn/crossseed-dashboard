@@ -41,6 +41,28 @@ A small self-hosted dashboard for [cross-seed](https://www.cross-seed.org/) and 
 - **It never sends tracker URLs, passkeys, API keys or download links to the browser.** Only tracker hostnames leave the server, and URLs in log lines are cut down to their hostname.
 - A torrent counts as a cross-seed if it has cross-seed's tag (`cross-seed`), a category starting with `cross-seed` (cross-seed's default `linkCategory` is `cross-seed-link`), or a save path inside one of your `LINK_DIRS`.
 
+## How is this different from qui or the cross-seed v7 web UI?
+
+Fair question. There are good tools in this space already, and you may not need this one.
+
+**[qui](https://github.com/autobrr/qui)** is a full web interface for qBittorrent (from the autobrr team). It manages your torrents across several qBittorrent instances, has rule-based automations and backups, and has its own built-in cross-seeding: RSS checks, searches of what you already seed, searches when a download finishes, autobrr announces, and hardlink or reflink modes. If you use qBittorrent and want one tool that both finds cross-seeds and manages them, qui is very likely the better choice, and you don't need the cross-seed app at all.
+
+**cross-seed v7** is adding its own [web UI](https://webui.xseed.sh/), for running and setting up cross-seed from the browser. At the time of writing (December 2026) v7 is still a pre-release and the web UI is in early testing. Once it's stable, it will be the official way to run and configure cross-seed, and that's what most cross-seed users should reach for.
+
+**What this dashboard is for:** it sits next to an existing cross-seed v6 + qBittorrent setup and *looks* at it. It doesn't find or add anything itself. It focuses on:
+
+- **Results over time:** how much your cross-seeds upload, per tracker, per day and week, which release types earn the most, and which cross-seeds are safe to remove under each tracker's seeding rule.
+- **cross-seed's logs in plain words:** recent warnings and errors grouped by file and reason, finds, RSS checks and searches per indexer.
+- **Staying out of the way:** read-only by default, Python standard library only, one small container, no database server. It never sends tracker URLs, passkeys or API keys to the browser.
+
+So, in short:
+
+- Want to manage qBittorrent and cross-seed in one place? Use **qui**.
+- Want the official cross-seed interface? Use the **v7 web UI** once it's released.
+- Already happy with cross-seed v6 and just want a read-only view of what it's earning and what it's complaining about? That's what this is for.
+
+Limits worth knowing: it only supports qBittorrent, it reads cross-seed's own database and logs (so it does nothing with qui's built-in cross-seeding), and it's built and tested against cross-seed v6, not v7.
+
 ## Install
 
 You need Docker, qBittorrent, and cross-seed (v6) with its config folder somewhere on the same machine.
